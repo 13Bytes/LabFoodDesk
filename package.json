@@ -79,10 +79,13 @@
     "initVersion": "7.10.3"
   },
   "overrides": {
+    "@prisma/config": {
+      "effect": "^3.22.1"
+    },
     "brace-expansion": "^5.0.13",
     "deepmerge-ts": "^8.0.0",
     "js-yaml": "^4.3.2",
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.10",
     "postcss": "^8.5.26",
     "postcss-selector-parser": "^6.1.5",
     "uuid": "^11.1.1",
