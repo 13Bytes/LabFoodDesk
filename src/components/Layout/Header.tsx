@@ -97,12 +97,14 @@ export default function Header() {
               tabIndex={0}
               role="button"
               aria-label="Menü öffnen"
-              name={sessionData.user.name}
+              name={sessionData.user.name ?? sessionData.user.email}
               size="sm"
               className="cursor-pointer"
             />
             <ul tabIndex={0} className={menuClasses}>
-              <li className="menu-title text-base-content/80 truncate">{sessionData.user.name}</li>
+              <li className="menu-title text-base-content/80 truncate">
+                {sessionData.user.name ?? sessionData.user.email}
+              </li>
               {sessionData.user.is_admin && (
                 <li className="lg:hidden">
                   <span className="menu-title text-warning flex items-center gap-2">

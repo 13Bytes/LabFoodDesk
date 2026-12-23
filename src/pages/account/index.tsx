@@ -7,7 +7,7 @@ import { Pagination } from "~/components/General/Pagination"
 import { toast } from "~/components/General/Toast"
 import AccountHeader from "~/components/Layout/AccountHeader"
 import RegularPage from "~/components/Layout/RegularPage"
-import { formatEuro } from "~/helper/generalFunctions"
+import { formatEuro, unknownUserName } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 
@@ -133,8 +133,8 @@ const AccountPage: NextPage = () => {
             const person =
               transaction.type === 2 &&
               (userIsTransactionDestination(transaction)
-                ? transaction.user.name
-                : transaction.moneyDestination?.name)
+                ? (transaction.user.name ?? unknownUserName)
+                : (transaction.moneyDestination?.name ?? unknownUserName))
             const fees =
               transaction.totalAmount - (transaction.amountWithoutFees ?? transaction.totalAmount)
 

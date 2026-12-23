@@ -1,3 +1,4 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import { useSession } from "next-auth/react"
 import { api } from "~/utils/api"
 import DecimalInput from "../General/DecimalInput"
@@ -40,13 +41,14 @@ export const NoteInput = (props: { value: string; onChange: (value: string) => v
   </Field>
 )
 
-/** Choice of all users except for oneself */
+/** Choice of all users, without oneself unless `includeSelf` is set */
 export const UserSelect = (props: {
   label: string
   value: string
   onChange: (userId: string) => void
   placeholder?: string
   exclude?: string[]
+  includeSelf?: boolean
 }) => {
   const allUserRequest = api.user.getAllUsers.useQuery()
   const ownId = useSession().data?.user.id
@@ -61,10 +63,12 @@ export const UserSelect = (props: {
           {props.placeholder ?? "Person auswählen"}
         </option>
         {allUserRequest.data
-          ?.filter((user) => user.id !== ownId && !props.exclude?.includes(user.id))
+          ?.filter(
+            (user) => (props.includeSelf || user.id !== ownId) && !props.exclude?.includes(user.id),
+          )
           .map((user) => (
             <option value={user.id} key={user.id}>
-              {user.name}
+              {user.name ?? unknownUserName}
             </option>
           ))}
       </select>

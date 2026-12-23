@@ -1,3 +1,4 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import { type NextPage } from "next"
 import { useSession } from "next-auth/react"
 import { UserAvatar } from "~/components/General/UserAvatar"
@@ -70,7 +71,7 @@ const TopUp: NextPage = () => {
             {cashiers.map((user) => (
               <li key={user.id} className="flex items-center gap-3 font-medium">
                 <UserAvatar name={user.name} size="sm" tone="soft" aria-hidden="true" />
-                {user.name}
+                {user.name ?? unknownUserName}
               </li>
             ))}
           </ul>

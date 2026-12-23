@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { id, type Tid } from "~/helper/zodTypes"
 import Field from "~/components/General/Field"
+import { toLocalInputValue } from "~/helper/generalFunctions"
 import { api } from "~/utils/api"
 
 export const validationSchema = z.object({
@@ -44,10 +45,8 @@ const AddGrouporderForm = (props: Props) => {
       props.id
         ? {
             name: currentGroupOrder.data?.name ?? "",
-            ordersCloseAt: currentGroupOrder.data?.ordersCloseAt
-              .toISOString()
-              .split(":", 2)
-              .join(":"),
+            ordersCloseAt:
+              currentGroupOrder.data && toLocalInputValue(currentGroupOrder.data.ordersCloseAt),
           }
         : { name: "", ordersCloseAt: "" },
     [currentGroupOrder.data, props.id],

@@ -10,7 +10,7 @@ export default function AccountHeader() {
     <>
       <PageHeader
         title="Konto"
-        subtitle={userData?.name}
+        subtitle={userData?.name ?? userData?.email}
         action={
           <p className="flex items-baseline gap-3 sm:flex-col sm:items-end sm:gap-0">
             <span className="text-base-content/80 text-sm">Dein Guthaben</span>

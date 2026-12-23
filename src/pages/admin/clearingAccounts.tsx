@@ -70,8 +70,8 @@ const ClearingAccountPage = () => {
             Auszahlen
           </h2>
           <p className="mt-1">
-            Überweise Geld von einem Verrechnungskonto an einen Nutzer, z. B. für einen Einkauf. Dir
-            selbst kannst du nichts auszahlen.
+            Überweise Geld von einem Verrechnungskonto an einen Nutzer, z. B. für einen Einkauf. Ein
+            negativer Betrag bucht Geld zurück auf das Verrechnungskonto.
           </p>
         </div>
         <div className="grid gap-5 md:grid-cols-2">
@@ -95,6 +95,7 @@ const ClearingAccountPage = () => {
             label="An"
             value={selectedDestinationUser ?? ""}
             onChange={setSelectedDestinationUser}
+            includeSelf
           />
           <AmountInput label="Betrag" value={amountSend} onChange={setAmountSend} allowNegative />
           <Field label="Verwendungszweck">

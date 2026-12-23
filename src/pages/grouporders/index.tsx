@@ -1,3 +1,4 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import { type NextPage } from "next"
 import { useSession } from "next-auth/react"
 import { Lock, Plus, ShoppingCart, UtensilsCrossed } from "lucide-react"
@@ -185,7 +186,9 @@ const GroupOrders: NextPage = () => {
             date={groupOrder.ordersCloseAt}
             dateLabel="Bestellen bis"
             status={{ label: "Offen", className: "badge-success" }}
-            shopper={groupOrder.shopper?.name ?? "Noch niemand"}
+            shopper={
+              groupOrder.shopper ? (groupOrder.shopper.name ?? unknownUserName) : "Noch niemand"
+            }
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               {sessionUser?.is_admin || isShopper ? (
@@ -242,7 +245,7 @@ const GroupOrders: NextPage = () => {
                 const items = wish.items.map((item) => item.name).join(", ")
                 return {
                   id: wish.id,
-                  userName: wish.user.name,
+                  userName: wish.user.name ?? unknownUserName,
                   items,
                   aside:
                     wish.userId === sessionUser?.id &&
@@ -265,7 +268,7 @@ const GroupOrders: NextPage = () => {
                 const items = order.items.map((item) => item.item.name).join(", ")
                 return {
                   id: order.id,
-                  userName: order.user.name,
+                  userName: order.user.name ?? unknownUserName,
                   items,
                   aside:
                     order.userId === sessionUser?.id &&

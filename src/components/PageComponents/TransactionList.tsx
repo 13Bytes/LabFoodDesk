@@ -1,11 +1,17 @@
 import { api, type RouterInputs, type RouterOutputs } from "~/utils/api"
 import { Download, Receipt } from "lucide-react"
 import EmptyState from "../General/EmptyState"
+import { toast } from "../General/Toast"
 import { closeDropdown } from "../Layout/navigation"
 import { localStringOptions } from "~/helper/globalTypes"
 import CSVParser from "papaparse"
 import { useState } from "react"
-import { formatEuro, toFlatPropertyMap } from "~/helper/generalFunctions"
+import {
+  formatEuro,
+  toFlatPropertyMap,
+  toLocalInputValue,
+  unknownUserName,
+} from "~/helper/generalFunctions"
 
 type TransactionData = RouterOutputs["transaction"]["getAllInfinite"]["items"]
 type Timespans = RouterInputs["transaction"]["getAllFixedTimespan"]["timespan"]
@@ -46,13 +52,21 @@ const TransactionList = (props: Props) => {
         timespan: duration,
       })
       const flatData = data.map((item) => toFlatPropertyMap(item))
-      const csv = CSVParser.unparse(flatData, { delimiter: ";", skipEmptyLines: true })
+      // by default only the columns of the first row are exported, but they differ between the types
+      const columns = [...new Set(flatData.flatMap((row) => Object.keys(row)))]
+      const csv = CSVParser.unparse(flatData, { delimiter: ";", skipEmptyLines: true, columns })
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
       const url = URL.createObjectURL(blob)
-      window.open(url, "_blank")
+      // a download instead of a new tab: that one gets blocked as popup, as it opens after the request
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `labeats-transaktionen-${toLocalInputValue(new Date()).slice(0, 10)}.csv`
+      link.click()
       setTimeout(() => {
         URL.revokeObjectURL(url)
       }, 1000)
+    } catch (error) {
+      toast.error(error)
     } finally {
       setExportStatus("idle")
     }
@@ -119,18 +133,18 @@ const TransactionList = (props: Props) => {
                   {getTransactionTypeLabel(row.type)}
                   {row.canceled && (
                     <p className="text-error text-xs">
-                      Storniert{row.canceledBy && ` von ${row.canceledBy.name}`}
+                      Storniert{row.canceledBy && ` von ${row.canceledBy.name ?? unknownUserName}`}
                     </p>
                   )}
                 </div>
                 <p className="font-semibold text-white max-lg:col-start-1 max-lg:row-start-1 max-lg:text-base">
-                  {row.user.name}
+                  {row.user.name ?? unknownUserName}
                 </p>
                 <p className="max-lg:col-start-1 max-lg:row-start-4 max-lg:empty:hidden">
                   {row.moneyDestination && (
                     <>
                       <span className="lg:hidden">Ziel: </span>
-                      {row.moneyDestination.name}
+                      {row.moneyDestination.name ?? unknownUserName}
                     </>
                   )}
                 </p>

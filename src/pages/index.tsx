@@ -4,7 +4,7 @@ import {
   type InferGetServerSidePropsType,
   type NextPage,
 } from "next"
-import { signIn } from "next-auth/react"
+import { signIn, useSession } from "next-auth/react"
 import { useRouter } from "next/router"
 import { useEffect, useState } from "react"
 import { useForm, type SubmitHandler } from "react-hook-form"
@@ -63,6 +63,15 @@ const Home: NextPage<HomeProps> = ({ isProduction, keycloakEnabled, ldapEnabled 
       : null
   const visibleError = error ?? queryErrorMessage
 
+  // the server only redirects on page load - this page may still be open from before the login
+  // (e.g. in a second tab), the session gets refreshed there once it is focused
+  const loggedIn = useSession().status === "authenticated"
+  useEffect(() => {
+    if (loggedIn) void router.replace("/buy")
+    // the router changes with every navigation, but only the login matters here
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loggedIn])
+
   useEffect(() => {
     if (authError && typeof authError === "string") {
       // Clear the error from URL to prevent it from persisting
@@ -118,6 +127,8 @@ const Home: NextPage<HomeProps> = ({ isProduction, keycloakEnabled, ldapEnabled 
       setError(nextAuthErrorMessages.default)
     }
   }
+
+  if (loggedIn) return null
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-4 py-8">

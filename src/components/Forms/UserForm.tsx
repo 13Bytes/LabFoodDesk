@@ -1,3 +1,4 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import { useState } from "react"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
@@ -26,7 +27,9 @@ const UserForm = (props: Props) => {
 
   return (
     <>
-      <h2 className="pr-10 text-lg font-bold text-white">{user?.name}</h2>
+      <h2 className="pr-10 text-lg font-bold text-white">
+        {user && (user.name ?? unknownUserName)}
+      </h2>
       <p className="text-base-content/80 text-xs wrap-anywhere">ID: {user?.id}</p>
 
       <label className="my-6 flex cursor-pointer items-start gap-3">

@@ -4,7 +4,7 @@ import { Users, Shield, Coins } from "lucide-react"
 import EditButton from "~/components/General/EditButton"
 import Modal from "~/components/Layout/Modal"
 import AdminSectionCard from "~/components/Layout/AdminSectionCard"
-import { formatEuro } from "~/helper/generalFunctions"
+import { formatEuro, unknownUserName } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
 import { type StatCardProps } from "./StatsCard"
 import { api } from "~/utils/api"
@@ -89,7 +89,9 @@ const UserOverview = () => {
                       <td>
                         <div className="flex items-center space-x-3">
                           <div>
-                            <div className="font-semibold text-white">{user.name}</div>
+                            <div className="font-semibold text-white">
+                              {user.name ?? unknownUserName}
+                            </div>
                             <p className="text-base-content/80 mt-0.5 text-xs lg:hidden">
                               {[user.is_admin && "Admin", user.allowOverdraw && "Kreditwürdig"]
                                 .filter(Boolean)
@@ -124,7 +126,7 @@ const UserOverview = () => {
                       {userIsAdmin && (
                         <td className="text-right">
                           <EditButton
-                            name={user.name}
+                            name={user.name ?? unknownUserName}
                             onClick={() => {
                               setSelectedUser(user.id)
                             }}

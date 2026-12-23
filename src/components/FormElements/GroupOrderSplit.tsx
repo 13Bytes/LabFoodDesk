@@ -5,7 +5,7 @@ import { useMemo, useState } from "react"
 import { z } from "zod"
 import { calculateAdditionalPricing, categoryFeesAsMarkups } from "~/helper/dataProcessing"
 import { BILLING_TOLERANCE } from "~/helper/globalTypes"
-import { formatEuro } from "~/helper/generalFunctions"
+import { formatEuro, unknownUserName } from "~/helper/generalFunctions"
 import { type Tid, id } from "~/helper/zodTypes"
 import { type RouterOutputs, api } from "~/utils/api"
 import { ConfirmationModal } from "../General/ConfirmationModal"
@@ -75,7 +75,7 @@ const buildDerivedGroupData = (group: RouterOutputs["groupOrders"]["getInProgres
       } else {
         userItemList[element.userId] = {
           items: [item],
-          username: element.user.name ?? "",
+          username: element.user.name ?? unknownUserName,
         }
       }
     })
@@ -379,11 +379,11 @@ const GroupOrderSplit = (props: Props) => {
           const items = order.items.map((mapping) => mapping.item.name).join(", ")
           return {
             id: order.id,
-            userName: order.user.name,
+            userName: order.user.name ?? unknownUserName,
             items,
             aside: (
               <CostInput
-                label={`Kosten für ${items} von ${order.user.name}`}
+                label={`Kosten für ${items} von ${order.user.name ?? unknownUserName}`}
                 cost={price}
                 fees={calculateAdditionalPricing(price, categoryFeesAsMarkups(order.categoryFees))}
                 value={itemBuyPrices[order.id]}
@@ -412,7 +412,7 @@ const GroupOrderSplit = (props: Props) => {
             >
               {allUserRequest.data?.map((user) => (
                 <option value={user.id} key={user.id}>
-                  {user.name}
+                  {user.name ?? unknownUserName}
                 </option>
               ))}
             </select>
@@ -438,8 +438,8 @@ const GroupOrderSplit = (props: Props) => {
       >
         <p>
           {formatEuro(billedTotal)} (zzgl. Aufpreise) werden von den Teilnehmenden abgebucht und{" "}
-          {allUserRequest.data?.find((user) => user.id === destination)?.name} gutgeschrieben. Die
-          Kosten können danach nicht mehr geändert werden.
+          {allUserRequest.data?.find((user) => user.id === destination)?.name ?? unknownUserName}{" "}
+          gutgeschrieben. Die Kosten können danach nicht mehr geändert werden.
         </p>
       </ConfirmationModal>
     </div>

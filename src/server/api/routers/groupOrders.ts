@@ -465,6 +465,8 @@ export const grouporderRouter = createTRPCRouter({
             let totalAmountWithCat = 0
             const billingItems = [...userProcBilling.items] // remove elements from this array to check if all items are billed
             const itemPriceMap: { itemId: Tid; price: number }[] = []
+            // fees booked for this wish, summed up per category
+            const bookedFees = new Map<Tid, { charges: number; markupDestinationId?: Tid }>()
             for (const dbItem of wish.items) {
               const itemIndex = billingItems.findIndex((item) => item.id === dbItem.id)
               if (itemIndex === -1) {
@@ -477,6 +479,11 @@ export const grouporderRouter = createTRPCRouter({
               const item = billingItems[itemIndex]!
               const categorieFees = calculateFeesPerCategory(item.price, dbItem.categories)
               for (const categorie of categorieFees.categories) {
+                bookedFees.set(categorie.categoryId, {
+                  charges:
+                    (bookedFees.get(categorie.categoryId)?.charges ?? 0) + categorie.charges,
+                  markupDestinationId: categorie.clearingAccountId,
+                })
                 const catIndex = allCategorieFees.findIndex(
                   (fee) => fee.catId === categorie.categoryId,
                 )
@@ -508,6 +515,14 @@ export const grouporderRouter = createTRPCRouter({
                   })),
                 },
                 groupOrder: { connect: { id: group.id } },
+                // revertClosed takes back exactly these fees: categories can be edited until then
+                categoryFees: {
+                  create: [...bookedFees].map(([categoryId, fee]) => ({
+                    categoryId,
+                    markupFixed: fee.charges,
+                    markupDestinationId: fee.markupDestinationId,
+                  })),
+                },
                 type: 0,
                 amountWithoutFees: amountWithoutFees,
                 totalAmount: totalAmountWithCat,
@@ -684,8 +699,15 @@ export const grouporderRouter = createTRPCRouter({
             }
 
             // remove category fees from clearing accounts
-            for (const procItem of transaction.procurementItems) {
-              const feesPerCat = calculateFeesPerCategory(procItem.cost, procItem.item.categories)
+            const bookedFees =
+              transaction.categoryFees.length > 0
+                ? // the stored markups are the booked fees of all items together (see close)
+                  [calculateFeesPerCategory(0, categoryFeesAsMarkups(transaction.categoryFees))]
+                : // settled before the fees were stored
+                  transaction.procurementItems.map((procItem) =>
+                    calculateFeesPerCategory(procItem.cost, procItem.item.categories),
+                  )
+            for (const feesPerCat of bookedFees) {
               for (const catFee of feesPerCat.categories) {
                 // like on close: fees of 0 were not booked
                 if (catFee.charges === 0) {
@@ -704,7 +726,7 @@ export const grouporderRouter = createTRPCRouter({
                 canceled: true,
                 canceledBy: { connect: { id: ctx.session.user.id } },
                 canceledDate: new Date(),
-                note: transaction.note + "(grouporder reverted)"
+                note: [transaction.note, "Abrechnung annulliert"].filter(Boolean).join(", "),
               },
             })
             // revert user-balance

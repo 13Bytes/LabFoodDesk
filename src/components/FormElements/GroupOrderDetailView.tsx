@@ -1,3 +1,4 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import type { inferRouterOutputs } from "@trpc/server"
 import { Coins, ListTodo, Undo2 } from "lucide-react"
 import { useState } from "react"
@@ -24,12 +25,12 @@ const GroupOrderDetailView = (props: Props) => {
       date={group.ordersCloseAt}
       dateLabel="Bestellt bis"
       status={{ label: "Abrechnung offen", className: "badge-warning" }}
-      shopper={group.shopper?.name ?? "Unbekannt"}
+      shopper={group.shopper ? (group.shopper.name ?? unknownUserName) : "Unbekannt"}
     >
       {!!group.closedBy && (
         <p className="rounded-field border-error/40 bg-error/10 border p-3 text-sm">
-          Die Abrechnung von {group.closedBy.name} wurde
-          {group.revertedBy && ` von ${group.revertedBy.name}`} annulliert.
+          Die Abrechnung von {group.closedBy.name ?? unknownUserName} wurde
+          {group.revertedBy && ` von ${group.revertedBy.name ?? unknownUserName}`} annulliert.
         </p>
       )}
 
@@ -41,7 +42,7 @@ const GroupOrderDetailView = (props: Props) => {
             title="Gruppen-Artikel"
             entries={group.procurementWishes.map((wish) => ({
               id: wish.id,
-              userName: wish.user?.name,
+              userName: wish.user?.name ?? unknownUserName,
               items: wish.items.map((item) => item.name).join(", "),
             }))}
           />
@@ -49,7 +50,7 @@ const GroupOrderDetailView = (props: Props) => {
             title="Einzel-Artikel"
             entries={itemBuys.map((order) => ({
               id: order.id,
-              userName: order.user?.name,
+              userName: order.user?.name ?? unknownUserName,
               items: order.items.map((mapping) => mapping.item.name).join(", "),
             }))}
           />

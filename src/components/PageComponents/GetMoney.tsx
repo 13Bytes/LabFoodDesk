@@ -2,7 +2,12 @@ import { AlertCircle, AlertTriangle, ArrowDownLeft, Undo, X } from "lucide-react
 import { type ReactNode, useState } from "react"
 import DecimalInput from "~/components/General/DecimalInput"
 import { toast } from "~/components/General/Toast"
-import { calculateSplit, formatEuro, type SplitMode } from "~/helper/generalFunctions"
+import {
+  calculateSplit,
+  formatEuro,
+  type SplitMode,
+  unknownUserName,
+} from "~/helper/generalFunctions"
 import { api } from "~/utils/api"
 import { switchOptionClasses } from "../Layout/PageHeader"
 import { AmountInput, NoteInput, UserSelect } from "./MoneyInputs"
@@ -135,7 +140,8 @@ const GroupRequestForm = (props: FormProps) => {
     if (allAmountsFixed) props.setAmount(effectiveTotal)
   }
 
-  const getUserName = (userId: string) => allUserRequest.data?.find((u) => u.id === userId)?.name
+  const getUserName = (userId: string) =>
+    allUserRequest.data?.find((u) => u.id === userId)?.name ?? unknownUserName
 
   const validationError = (() => {
     if (participants.length === 0) return "Wähle mindestens eine Person aus"

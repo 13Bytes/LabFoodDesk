@@ -1,3 +1,4 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import { Calendar, CheckCircle, Coins, Repeat, Users, XCircle } from "lucide-react"
 import { useState } from "react"
 import GrouporderForm from "~/components/Forms/GrouporderForm"
@@ -191,7 +192,7 @@ const GroupOrdersPage = () => {
                       {order.orders.length > 0 ? (
                         order.orders.map((ord) => (
                           <span key={ord.id} className="badge badge-outline badge-sm">
-                            {ord.user.name}
+                            {ord.user.name ?? unknownUserName}
                           </span>
                         ))
                       ) : (

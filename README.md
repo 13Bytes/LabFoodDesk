@@ -75,7 +75,6 @@ Create DB Migrations (for production)
 ### Open ToDos
 - Kostenanpassung bei Gruppenbestellung greift für alle der gleichen Kategorien
 #### Nice Improvements:
-- Verrechnungskonten-Auszahlung für Admins auch selbst möglich
 - Gruppen-Kauf auf mehrere Kategorien beschränken (eine Kategorie geht bereits)
 - Personen einen "Projekt-Tag" geben
 - Verrechnungkonten global anzeigen

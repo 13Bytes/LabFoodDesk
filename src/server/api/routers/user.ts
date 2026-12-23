@@ -154,7 +154,7 @@ export const userRouter = createTRPCRouter({
     })
   }),
 
-  getAllUsersDetailed: protectedProcedure.query(async ({ ctx }) => {
+  getAllUsersDetailed: adminProcedure.query(async ({ ctx }) => {
     return ctx.prisma.user.findMany({
       select: { name: true, id: true, is_admin: true, balance: true, allowOverdraw: true },
       orderBy: { name: "asc" },

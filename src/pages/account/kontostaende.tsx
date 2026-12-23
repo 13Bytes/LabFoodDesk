@@ -5,7 +5,7 @@ import { useState } from "react"
 import { UserAvatar } from "~/components/General/UserAvatar"
 import AccountHeader from "~/components/Layout/AccountHeader"
 import RegularPage from "~/components/Layout/RegularPage"
-import { formatEuro } from "~/helper/generalFunctions"
+import { formatEuro, unknownUserName } from "~/helper/generalFunctions"
 import { api } from "~/utils/api"
 
 const AllBalancesPage: NextPage = () => {
@@ -16,7 +16,9 @@ const AllBalancesPage: NextPage = () => {
   const users = allBalancesRequest.data ?? []
   const filteredUsers = users
     .filter((user) =>
-      (user.name ?? "").toLocaleLowerCase("de").includes(search.trim().toLocaleLowerCase("de")),
+      (user.name ?? unknownUserName)
+        .toLocaleLowerCase("de")
+        .includes(search.trim().toLocaleLowerCase("de")),
     )
     .sort((a, b) => {
       const byName = (a.name ?? "").localeCompare(b.name ?? "", "de")
@@ -118,7 +120,7 @@ const AllBalancesPage: NextPage = () => {
                           className="hidden sm:flex"
                         />
                         <div className="min-w-0 [overflow-wrap:anywhere]">
-                          {user.name ?? "Unbekannter Nutzer"}
+                          {user.name ?? unknownUserName}
                           {isCurrentUser && (
                             <span className="text-primary ml-2 inline-block text-xs font-normal">
                               Du

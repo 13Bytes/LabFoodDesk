@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest"
-import { calculateSplit, canRevertGroupOrder, formatEuro } from "~/helper/generalFunctions"
+import {
+  calculateSplit,
+  canRevertGroupOrder,
+  formatEuro,
+  toLocalInputValue,
+} from "~/helper/generalFunctions"
 
 describe("calculateSplit", () => {
   it("splits by factors (empty = 1)", () => {
     expect(calculateSplit(30, [1, 1, 1], "factor").amounts).toEqual([10, 10, 10])
-    expect(calculateSplit(30, [2, undefined], "factor")).toEqual({ shares: [2, 1], amounts: [20, 10] })
+    expect(calculateSplit(30, [2, undefined], "factor")).toEqual({
+      shares: [2, 1],
+      amounts: [20, 10],
+    })
   })
 
   it("splits by percentages, empty ones share the rest of 100%", () => {
@@ -43,12 +51,18 @@ describe("canRevertGroupOrder", () => {
   })
 
   it("lets the closing user revert within 2h only", () => {
-    expect(canRevertGroupOrder(user, "closer", closedAt, new Date("2026-01-01T13:59:00Z"))).toBe(true)
-    expect(canRevertGroupOrder(user, "closer", closedAt, new Date("2026-01-01T14:01:00Z"))).toBe(false)
+    expect(canRevertGroupOrder(user, "closer", closedAt, new Date("2026-01-01T13:59:00Z"))).toBe(
+      true,
+    )
+    expect(canRevertGroupOrder(user, "closer", closedAt, new Date("2026-01-01T14:01:00Z"))).toBe(
+      false,
+    )
   })
 
   it("denies other users", () => {
-    expect(canRevertGroupOrder({ id: "other", is_admin: false }, "closer", closedAt, closedAt)).toBe(false)
+    expect(
+      canRevertGroupOrder({ id: "other", is_admin: false }, "closer", closedAt, closedAt),
+    ).toBe(false)
     expect(canRevertGroupOrder(undefined, "closer", closedAt, closedAt)).toBe(false)
   })
 })
@@ -60,5 +74,21 @@ describe("formatEuro", () => {
     expect(plain(1234.5)).toBe("1.234,50 €")
     expect(plain(-3.4)).toBe("-3,40 €")
     expect(plain(-0.0000001)).toBe("0,00 €")
+  })
+})
+
+describe("toLocalInputValue", () => {
+  it("survives the way through a datetime-local input in every timezone", () => {
+    const timezone = process.env.TZ
+    for (const tz of ["Europe/Berlin", "America/New_York", "UTC"]) {
+      process.env.TZ = tz
+      for (const iso of ["2026-01-15T23:30:00.000Z", "2026-07-15T10:00:00.000Z"]) {
+        expect(new Date(toLocalInputValue(new Date(iso))).toISOString()).toBe(iso)
+      }
+    }
+    process.env.TZ = "Europe/Berlin"
+    expect(toLocalInputValue(new Date("2026-07-15T10:00:00Z"))).toBe("2026-07-15T12:00")
+    if (timezone === undefined) delete process.env.TZ
+    else process.env.TZ = timezone
   })
 })

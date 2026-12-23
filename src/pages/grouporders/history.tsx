@@ -13,7 +13,7 @@ import {
   GroupOrderEntries,
   groupOrderTabs,
 } from "~/components/PageComponents/GroupOrderCard"
-import { canRevertGroupOrder, formatEuro } from "~/helper/generalFunctions"
+import { canRevertGroupOrder, formatEuro, unknownUserName } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 
@@ -62,7 +62,7 @@ const GroupOrdersHistory: NextPage = () => {
             date={group.ordersCloseAt}
             dateLabel="Bestellt bis"
             status={{ label: "Abgerechnet", className: "badge-info" }}
-            shopper={group.shopper?.name ?? "Unbekannt"}
+            shopper={group.shopper ? (group.shopper.name ?? unknownUserName) : "Unbekannt"}
           >
             <GroupOrderEntries
               title="Gruppen-Artikel"
@@ -70,7 +70,7 @@ const GroupOrdersHistory: NextPage = () => {
                 .filter((transaction) => transaction.procurementItems.length > 0)
                 .map((transaction) => ({
                   id: transaction.id,
-                  userName: transaction.user.name,
+                  userName: transaction.user.name ?? unknownUserName,
                   items: transaction.procurementItems.map((item) => item.item.name).join(", "),
                   aside: price(transaction.totalAmount),
                 }))}
@@ -81,7 +81,7 @@ const GroupOrdersHistory: NextPage = () => {
                 .filter((transaction) => transaction.items.length > 0)
                 .map((transaction) => ({
                   id: transaction.id,
-                  userName: transaction.user.name,
+                  userName: transaction.user.name ?? unknownUserName,
                   items: transaction.items.map((item) => item.item.name).join(", "),
                   aside: price(transaction.totalAmount),
                 }))}
@@ -90,8 +90,10 @@ const GroupOrdersHistory: NextPage = () => {
               <div className="text-sm">
                 <p>
                   Abgerechnet von{" "}
-                  <span className="font-semibold text-white">{group.closedBy?.name}</span>,
-                  Gutschrift an{" "}
+                  <span className="font-semibold text-white">
+                    {group.closedBy?.name ?? unknownUserName}
+                  </span>
+                  , Gutschrift an{" "}
                   <span className="font-semibold text-white">
                     {group.orders.find((order) => order.type === 3)?.moneyDestination?.name ??
                       "LabEats"}
@@ -99,7 +101,8 @@ const GroupOrdersHistory: NextPage = () => {
                 </p>
                 {!!group.revertedBy && (
                   <p className="text-error mt-1">
-                    Eine frühere Abrechnung wurde von {group.revertedBy.name} annulliert.
+                    Eine frühere Abrechnung wurde von {group.revertedBy.name ?? unknownUserName}{" "}
+                    annulliert.
                   </p>
                 )}
               </div>
