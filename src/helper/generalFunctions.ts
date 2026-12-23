@@ -93,3 +93,19 @@ export const calculateSplit = (total: number, shares: (number | undefined)[], mo
     amounts: mode === "percent" ? effectiveShares.map((share) => (cleanTotal * share) / 100) : effectiveShares,
   }
 }
+
+const euroFormat = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" })
+
+/** 1.2 -> "1,20 €" */
+export const formatEuro = (amount: number) => {
+  const cents = Math.round(amount * 100)
+  // "|| 0" turns -0 into 0
+  return euroFormat.format((Number.isFinite(cents) ? cents / 100 : amount) || 0)
+}
+
+/** Shown for users that never got a name */
+export const unknownUserName = "Unbekannter Nutzer"
+
+/** Value for `<input type="datetime-local">`, which expects the local time and not UTC */
+export const toLocalInputValue = (date: Date) =>
+  new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)

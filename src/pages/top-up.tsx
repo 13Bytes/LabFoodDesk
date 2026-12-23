@@ -1,146 +1,85 @@
-import { AlertTriangle, Info, Plus, Send, Users } from "lucide-react"
+import { unknownUserName } from "~/helper/generalFunctions"
 import { type NextPage } from "next"
 import { useSession } from "next-auth/react"
-import { Balance } from "~/components/General/Balance"
 import { UserAvatar } from "~/components/General/UserAvatar"
-import CenteredPage from "~/components/Layout/CenteredPage"
+import PageHeader from "~/components/Layout/PageHeader"
+import RegularPage from "~/components/Layout/RegularPage"
 import SendMoney from "~/components/PageComponents/SendMoney"
 import { api } from "~/utils/api"
 
-const TopUp: NextPage = () => {
-  const userWithAllowOverdrawRequest = api.user.getAllUsersWithAllowOverdraw.useQuery()
-  const userRequest = api.user.getMe.useQuery()
-  const allowedOverdraftUserIds = userWithAllowOverdrawRequest.data?.map((user) => user.id)
-  const sessionUser = useSession().data?.user
-  const isAuthorizedUser = allowedOverdraftUserIds?.includes(sessionUser?.id || "x")
+const steps = [
+  "Gib einer der Personen unten Bargeld. Nur sie können dein Konto aufladen.",
+  "Bitte sie, dir den Betrag in LabEats gutzuschreiben.",
+  "Das Guthaben ist sofort da und du kannst einkaufen.",
+]
 
-  return (
-    <>
-      <CenteredPage>
-        <div className="max-w-4xl mx-auto px-4 py-6 space-y-8">
-          {/* Page Header */}
-          <div className="text-center space-y-4">
-            <div className="flex items-center justify-center gap-3">
-              <div className="p-3 bg-linear-to-br from-primary/20 to-primary/5 rounded-2xl border border-primary/20">
-                <Plus className="h-6 w-6 text-primary" />
-              </div>
-              <h1 className="text-4xl font-bold text-base-content">Geld einzahlen</h1>
-            </div>
-            <p className="text-lg text-base-content/70 max-w-2xl mx-auto">
-              Lade dein LabEats-Konto auf
+const TopUp: NextPage = () => {
+  const { data: cashiers, isLoading } = api.user.getAllUsersWithAllowOverdraw.useQuery()
+  const sessionUser = useSession().data?.user
+  const isCashier = cashiers?.some((user) => user.id === sessionUser?.id)
+
+  if (isLoading) {
+    return (
+      <RegularPage width="narrow">
+        <PageHeader title="Aufladen" />
+        <div className="skeleton h-80" role="status" aria-label="Wird geladen" />
+      </RegularPage>
+    )
+  }
+
+  if (isCashier) {
+    return (
+      <RegularPage width="narrow">
+        <PageHeader
+          title="Aufladen"
+          subtitle="Du darfst Bargeld annehmen und es anderen gutschreiben."
+        />
+        <section className="panel space-y-5 p-4 sm:p-6">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Bareinzahlung gutschreiben</h2>
+            <p className="mt-1">
+              Du behältst das Bargeld. Der gleiche Betrag geht von deinem LabEats-Konto auf das der
+              anderen Person.
             </p>
           </div>
+          <SendMoney cashDeposit />
+        </section>
+      </RegularPage>
+    )
+  }
 
-          {/* Current Balance Display */}
-          <div className="card dither bg-linear-to-br from-base-100 to-base-200 shadow-xl border border-base-300">
-            <div className="card-body p-6 text-center">
-              <h2 className="text-xl font-semibold text-base-content/80 mb-2">Dein aktuelles Guthaben</h2>
-              <div className="text-4xl font-bold">
-                <Balance balance={userRequest.data?.balance} allowOverdraw={userRequest.data?.allowOverdraw} />
-              </div>
-            </div>
-          </div>
-
-          {isAuthorizedUser ? (
-            /* Authorized User Section */
-            <div className="space-y-6">
-              <div className="card bg-linear-to-br from-success/10 to-success/5 border border-success/20 shadow-lg">
-                <div className="card-body p-6">
-                  <div className="flex items-center gap-4 mb-4">                    
-                    <div className="p-3 bg-linear-to-br from-success/20 to-success/5 rounded-2xl border border-success/20">
-                      <Send className="h-6 w-6 text-success" />
-                    </div>
-                    <div>
-                      <h2 className="text-2xl font-bold text-base-content">Geld übertragen</h2>
-                      <div className="badge badge-success badge-sm">Du bist autorisiert!</div>
-                    </div>
-                  </div>
-                  <div className="bg-success/5 p-4 rounded-lg border border-success/10 mb-6">
-                    <p className="text-base-content">
-                      Als autorisierter Nutzer kannst du Bargeldeinzahlungen direkt an andere Nutzer übertragen.
-                      Verwende diese Funktion, wenn jemand dir Bargeld gegeben hat und du den entsprechenden
-                      Betrag auf sein digitales Konto überweisen möchtest.
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <SendMoney comment="Einzahlung" sendDescription="Geld übertragen" />
-            </div>
-          ) : (
-            /* Regular User Section */
-            <div className="space-y-6">
-                <div className="card bg-linear-to-br from-info/10 to-info/5 border border-info/20 shadow-lg">
-                <div className="card-body p-6">
-                    <div className="flex items-start gap-4">
-                      <div className="p-3 bg-linear-to-br from-info/20 to-info/5 rounded-2xl border border-info/20 shrink-0">
-                        <Info className="h-6 w-6 text-info" />
-                    </div>
-                    <div className="space-y-4">
-                      <div>
-                          <h2 className="text-2xl font-bold text-base-content mb-2">So funktioniert&apos;s</h2>
-                          <p className="text-base-content/80 leading-relaxed">
-                            LabEats funktioniert mit Prepaid-Guthaben. Um dein Konto aufzuladen,
-                            gib einem der unten aufgeführten Nutzern Geld
-                            und bitte sie, den Betrag auf dein Konto zu übertragen.
-                          </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Authorized Users List */}
-                <div className="card dither bg-linear-to-br from-base-100 to-base-200 shadow-xl border border-base-300">
-                <div className="card-body p-6">
-                  <h3 className="text-xl font-semibold text-base-content mb-4 flex items-center gap-2">
-                    <Users className="h-5 w-5 text-primary" />
-                    Nutzer für Einzahlungen
-                  </h3>
-                  
-                  {userWithAllowOverdrawRequest.isLoading ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {[...Array(4)].map((_, i) => (
-                        <div key={i} className="skeleton h-16 w-full"></div>
-                      ))}
-                    </div>
-                  ) : userWithAllowOverdrawRequest.data && userWithAllowOverdrawRequest.data.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {userWithAllowOverdrawRequest.data.map((user) => (
-                            <div key={user.id} className="p-4 bg-linear-to-r from-primary/5 to-primary/10 rounded-lg border border-primary/20 hover:border-primary/30 transition-all duration-200">
-                          <div className="flex items-center gap-3">
-                                <UserAvatar name={user.name} size="sm" tone="primary" />
-                            <div>
-                              <div className="font-semibold text-base-content">{user.name}</div>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-center py-8 text-base-content/60">
-                      <p>Keine autorisierten Nutzer verfügbar</p>
-                    </div>
-                  )}
-
-                    <div className="mt-6 p-4 bg-warning/10 border border-warning/20 rounded-lg">
-                      <div className="flex items-start gap-3">
-                        <AlertTriangle className="h-5 w-5 text-warning shrink-0 mt-0.5" />
-                      <div className="text-sm">
-                        <strong className="text-warning">Wichtiger Hinweis:</strong>
-                        <p className="text-base-content/70 mt-1">
-                          Gib dein Bargeld nur an die oben aufgeführten Nutzer. 
-                          Nur sie können Einzahlungen auf dein Konto vornehmen.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </CenteredPage>
-    </>
+  return (
+    <RegularPage width="narrow">
+      <PageHeader title="Aufladen" subtitle="Dein Konto lädst du mit Bargeld auf." />
+      <section className="panel p-4 sm:p-6">
+        <h2 className="text-lg font-semibold text-white">So funktioniert&apos;s</h2>
+        <ol className="mt-4 space-y-4">
+          {steps.map((step, index) => (
+            <li key={step} className="flex gap-3">
+              <span className="bg-primary/20 text-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold">
+                {index + 1}
+              </span>
+              <span className="pt-0.5">{step}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <section className="panel p-4 sm:p-6">
+        <h2 className="text-lg font-semibold text-white">Hier kannst du einzahlen</h2>
+        {cashiers?.length ? (
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {cashiers.map((user) => (
+              <li key={user.id} className="flex items-center gap-3 font-medium">
+                <UserAvatar name={user.name} size="sm" tone="soft" aria-hidden="true" />
+                {user.name ?? unknownUserName}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2">Zurzeit nimmt niemand Bargeld an. Bitte frag einen Admin.</p>
+        )}
+      </section>
+    </RegularPage>
   )
 }
 

@@ -1,13 +1,15 @@
-import { useRef, useState } from "react"
-import { Plus, Package, ShoppingCart, Users, Tag, ArrowUp, ArrowDown } from "lucide-react"
+import { useState } from "react"
+import { Package, ShoppingCart, Users, Tag, ArrowUp, ArrowDown } from "lucide-react"
 import Modal from "~/components/Layout/Modal"
 import AdminSectionCard from "~/components/Layout/AdminSectionCard"
+import EditButton from "~/components/General/EditButton"
 import { ConfirmationModal } from "~/components/General/ConfirmationModal"
-import { toggleElementInArray } from "~/helper/generalFunctions"
+import { deleteAll } from "~/helper/deleteAll"
+import { formatEuro, toggleElementInArray } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
+import { type StatCardProps } from "./StatsCard"
 import { api } from "~/utils/api"
 import ItemForm from "../Forms/ItemForm"
-import ActionResponsePopup, { type AnimationHandle, animate } from "../General/ActionResponsePopup"
 
 type SortKey = "name" | "price" | "deposit" | "account"
 
@@ -16,7 +18,6 @@ const InventoryOverview = () => {
   const deleteRequest = api.item.deleteItem.useMutation()
   const [openAddItemModal, setOpenAddItemModal] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const animationRef = useRef<AnimationHandle>(null)
 
   const trpcUtils = api.useUtils()
   const [detailView, setDetailView] = useState<Tid>()
@@ -34,65 +35,69 @@ const InventoryOverview = () => {
     : allItemsRequest.data
   const sortHeader = (key: SortKey, label: string, className = "") => (
     <th
-      className={`cursor-pointer select-none ${className}`}
-      onClick={() => setSort({ key, asc: sort?.key === key ? !sort.asc : true })}
+      className={className}
+      aria-sort={sort?.key === key ? (sort.asc ? "ascending" : "descending") : undefined}
     >
-      {label}
-      {sort?.key === key && (sort.asc ? <ArrowUp className="ml-1 inline h-3 w-3" /> : <ArrowDown className="ml-1 inline h-3 w-3" />)}
+      <button
+        type="button"
+        className="cursor-pointer whitespace-nowrap"
+        onClick={() => setSort({ key, asc: sort?.key === key ? !sort.asc : true })}
+      >
+        {label}
+        {sort?.key === key &&
+          (sort.asc ? (
+            <ArrowUp className="ml-1 inline h-3 w-3" />
+          ) : (
+            <ArrowDown className="ml-1 inline h-3 w-3" />
+          ))}
+      </button>
     </th>
   )
 
   const deleteSelected = async () => {
-    await Promise.all(
-      checked.map(async (id) => {
-        return deleteRequest.mutateAsync({ id })
-      }),
-    ).catch((e) => {
-      console.error(e)
-      animate(animationRef, "failure")
-    })
-    setChecked([])
+    const failed = await deleteAll(checked, (id) => deleteRequest.mutateAsync({ id }))
+    setChecked(failed)
     await trpcUtils.item.invalidate()
-    animate(animationRef, "success")
   }
 
   // Calculate statistics
   const itemCount = allItemsRequest.data?.length ?? 0
   const groupOrderItems = allItemsRequest.data?.filter((item) => item.for_grouporders).length ?? 0
   const regularItems = itemCount - groupOrderItems
-  const averagePrice = itemCount > 0 
-    ? (allItemsRequest.data?.reduce((sum, item) => sum + item.price, 0) ?? 0) / itemCount
-    : 0
+  const averagePrice =
+    itemCount > 0
+      ? (allItemsRequest.data?.reduce((sum, item) => sum + item.price, 0) ?? 0) / itemCount
+      : 0
 
-  const statistics = [
+  const statistics: StatCardProps[] = [
     {
       icon: Package,
       title: "Produkte gesamt",
       value: itemCount,
       description: "Im Inventar",
-      colorClass: "primary"
+      colorClass: "primary",
     },
     {
       icon: ShoppingCart,
       title: "Regulär",
       value: regularItems,
       description: "Einzelkauf",
-      colorClass: "secondary"
+      colorClass: "secondary",
     },
     {
       icon: Users,
       title: "Gruppen",
       value: groupOrderItems,
-      description: "Gruppenbestellungen",
-      colorClass: "accent"
+      description: "Für Gruppen-Käufe",
+      colorClass: "accent",
     },
     {
       icon: Tag,
       title: "Ø Preis",
-      value: `${averagePrice.toFixed(2)}€`,
+      value: formatEuro(averagePrice),
       description: "Durchschnittspreis",
-      colorClass: "info"
-    }
+      colorClass: "info",
+    },
   ]
 
   const legendRow = (
@@ -102,6 +107,7 @@ const InventoryOverview = () => {
           <input
             type="checkbox"
             className="checkbox checkbox-sm"
+            aria-label="Alle auswählen"
             checked={checked.length > 0 && checked.length === itemCount}
             onChange={() => {
               if (checked.length === itemCount) {
@@ -115,10 +121,10 @@ const InventoryOverview = () => {
       </th>
       {sortHeader("name", "Name")}
       {sortHeader("price", "Preis", "text-right")}
-      {sortHeader("deposit", "Pfand", "text-right")}
+      {sortHeader("deposit", "Pfand", "hidden text-right sm:table-cell")}
       {sortHeader("account", "Konto", "hidden md:table-cell")}
       <th className="hidden lg:table-cell">Kategorien</th>
-      <th className="text-right">Aktionen</th>
+      <th aria-label="Aktionen" />
     </tr>
   )
 
@@ -126,42 +132,28 @@ const InventoryOverview = () => {
     <>
       <AdminSectionCard
         icon={Package}
-        title="Inventar"
-        actionButton={{
-          label: "Produkt",
-          shortLabel: "Neues Produkt",
-          icon: Plus,
-          onClick: () => setOpenAddItemModal(true)
-        }}
+        title="Produkte"
+        actionButton={{ label: "Neues Produkt", onClick: () => setOpenAddItemModal(true) }}
         statistics={statistics}
-        bulkActions={checked.length > 0 ? {
-          selectedCount: checked.length,
-          itemLabel: "Produkt",
-          itemLabelPlural: "Produkte",
-          onDelete: () => setShowDeleteConfirm(true)
-        } : undefined}
+        bulkActions={{ selectedCount: checked.length, onDelete: () => setShowDeleteConfirm(true) }}
         isLoading={allItemsRequest.isLoading}
         isEmpty={itemCount === 0}
         emptyStateText="Keine Produkte vorhanden"
         emptyStateSubtext="Erstelle dein erstes Produkt mit dem Button oben"
       >
         {itemCount > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-base-300">
-            <table className="table table-zebra">
-              <thead className="bg-base-200">
-                {legendRow}
-              </thead>
+          <div className="rounded-field border-base-content/10 overflow-x-auto border">
+            <table className="max-sm:table-sm table">
+              <thead className="bg-base-200">{legendRow}</thead>
               <tbody>
                 {sortedItems?.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-base-200/50 transition-colors"
-                  >
+                  <tr key={item.id}>
                     <th>
                       <label>
                         <input
                           type="checkbox"
                           className="checkbox checkbox-sm"
+                          aria-label={`${item.name} auswählen`}
                           checked={checked.includes(item.id)}
                           onChange={() => setChecked((old) => toggleElementInArray(old, item.id))}
                         />
@@ -170,24 +162,35 @@ const InventoryOverview = () => {
                     <td>
                       <div className="flex items-center space-x-3">
                         <div>
-                          <div className="font-bold">{item.name}</div>
+                          <div className="font-semibold text-white">{item.name}</div>
+                          <p className="text-base-content/80 mt-0.5 text-xs lg:hidden">
+                            {item.categories.map((cat) => cat.name).join(", ")}
+                            <span className="md:hidden"> ({item.account.name})</span>
+                          </p>
+                          {item.deposit > 0 && (
+                            <p className="text-base-content/80 text-xs sm:hidden">
+                              + {formatEuro(item.deposit)} Pfand
+                            </p>
+                          )}
                           {item.for_grouporders && (
-                            <span className="badge badge-accent badge-sm mt-1">
+                            <span className="badge badge-soft badge-accent badge-sm mt-1">
                               <Users className="mr-1 h-3 w-3" />
-                              Für Gruppenbestellungen
+                              Gruppen-Kauf
                             </span>
                           )}
                         </div>
                       </div>
                     </td>
                     <td className="text-right">
-                      <span className="font-semibold text-lg">{item.price.toFixed(2)}€</span>
+                      <span className="font-semibold whitespace-nowrap text-white tabular-nums">
+                        {formatEuro(item.price)}
+                      </span>
                     </td>
-                    <td className="text-right">
+                    <td className="hidden text-right whitespace-nowrap sm:table-cell">
                       {item.deposit > 0 ? (
-                        <span>{item.deposit.toFixed(2)}€</span>
+                        <span>{formatEuro(item.deposit)}</span>
                       ) : (
-                        <span className="text-base-content/40">–</span>
+                        <span className="text-base-content/80">–</span>
                       )}
                     </td>
                     <td className="hidden md:table-cell">
@@ -197,25 +200,23 @@ const InventoryOverview = () => {
                       <div className="flex flex-wrap gap-1">
                         {item.categories.length > 0 ? (
                           item.categories.map((cat) => (
-                            <span key={cat.id} className="badge badge-sm">
+                            <span key={cat.id} className="badge badge-soft badge-sm">
                               {cat.name}
                             </span>
                           ))
                         ) : (
-                          <span className="text-base-content/40 text-sm">Keine Kategorien</span>
+                          <span className="text-base-content/80 text-sm">Keine Kategorien</span>
                         )}
                       </div>
                     </td>
                     <td className="text-right">
-                      <button
-                        className="btn btn-ghost btn-sm hover:btn-primary"
+                      <EditButton
+                        name={item.name}
                         onClick={() => {
                           setDetailView(item.id)
                           setOpenAddItemModal(true)
                         }}
-                      >
-                        Details
-                      </button>
+                      />
                     </td>
                   </tr>
                 ))}
@@ -242,21 +243,19 @@ const InventoryOverview = () => {
       <ConfirmationModal
         open={showDeleteConfirm}
         close={() => setShowDeleteConfirm(false)}
-        proceed={() => {
-          deleteSelected()
-          setShowDeleteConfirm(false)
-        }}
+        proceed={deleteSelected}
+        title="Wirklich löschen?"
+        proceedText="Löschen"
+        proceedButtonClass="btn-error"
       >
-        <p className="py-4">
-          Möchtest du wirklich {checked.length}{" "}
-          {checked.length === 1 ? "Produkt" : "Produkte"} löschen?
+        <p>
+          Möchtest du wirklich {checked.length} {checked.length === 1 ? "Produkt" : "Produkte"}{" "}
+          löschen?
         </p>
-        <p className="text-sm text-warning">
+        <p className="text-warning mt-2 text-sm">
           Diese Aktion kann nicht rückgängig gemacht werden.
         </p>
       </ConfirmationModal>
-
-      <ActionResponsePopup ref={animationRef} />
     </>
   )
 }

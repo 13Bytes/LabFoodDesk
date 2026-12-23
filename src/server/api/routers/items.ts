@@ -221,41 +221,37 @@ export const itemRouter = createTRPCRouter({
     })
   }),
 
-  buyOneItem: protectedProcedure
-    .input(z.object({ productID: id }))
-    .mutation(async ({ ctx, input }) => {
-      await buyItem(ctx.prisma, input.productID, ctx.session.user.id)
-    }),
-
   buyItem: protectedProcedure
     .input(z.object({ productID: id, quantity: z.number().int().min(1).default(1) }))
     .mutation(async ({ ctx, input }) => {
-      await buyItem(ctx.prisma, input.productID, ctx.session.user.id, undefined, input.quantity)
+      return buyItem(ctx.prisma, input.productID, ctx.session.user.id, undefined, input.quantity)
     }),
 
   buyDeposit: protectedProcedure
     .input(z.object({ productID: id, quantity: z.number().int().min(1).default(1) }))
     .mutation(async ({ ctx, input }) => {
-      await buyDeposit(ctx.prisma, input.productID, ctx.session.user.id, input.quantity)
+      return buyDeposit(ctx.prisma, input.productID, ctx.session.user.id, input.quantity)
     })
 })
 
 /**
  * Books only the deposit of an item as its own buy (without category-markup) on the item's clearing-account
+ * @returns the ids of the created transactions - one per piece
  */
 export const buyDeposit = async (prisma: PrismaClient, productID: Tid, userId: Tid, quantity: number = 1) => {
   const product = await prisma.item.findUniqueOrThrow({ where: { id: productID } })
   if (!(product.deposit > 0)) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "This item has no deposit" })
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Artikel hat kein Pfand." })
   }
 
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    const transactionIds: Tid[] = []
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } })
     checkAccountBacking(user, product.deposit * quantity + (await getReservedAmount(tx, userId)))
 
     // one transaction per piece - like buyItem
     for (let i = 1; i <= quantity; i++) {
-      await tx.transaction.create({
+      const created = await tx.transaction.create({
         data: {
           user: { connect: { id: userId } },
           clearingAccount: { connect: { id: product.accountId } },
@@ -265,6 +261,7 @@ export const buyDeposit = async (prisma: PrismaClient, productID: Tid, userId: T
           note: `Pfand: ${product.name}`,
         },
       })
+      transactionIds.push(created.id)
     }
     await tx.user.update({
       where: { id: userId },
@@ -274,9 +271,11 @@ export const buyDeposit = async (prisma: PrismaClient, productID: Tid, userId: T
       where: { id: product.accountId },
       data: { balance: { increment: product.deposit * quantity } },
     })
+    return transactionIds
   })
 }
 
+/** @returns the ids of the created transactions - one per piece */
 export const buyItem = async (
   prisma: PrismaClient,
   productID: Tid,
@@ -296,12 +295,13 @@ export const buyItem = async (
   if (fees.categories.some((cat) => cat.charges !== 0 && !cat.clearingAccountId)) {
     throw new TRPCError({
       code: "METHOD_NOT_SUPPORTED",
-      message: "Category has no clearing-account set - please contact an admin and let them fix it",
+      message: "Der Kategorie fehlt ein Verrechnungskonto. Bitte gib einem Admin Bescheid.",
     })
   }
   const totalPriceSingleQty = product.price + fees.total
 
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    const transactionIds: Tid[] = []
     if (groupId) {
       // claim the group order row before anything else: closing or settling it has to wait for this
       // transaction (and vice versa), so a reservation can't slip in after the orders were stopped
@@ -310,7 +310,7 @@ export const buyItem = async (
         data: { status: 0 },
       })
       if (openGroup.count === 0) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
       }
     }
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } })
@@ -333,6 +333,16 @@ export const buyItem = async (
       type: 0,
       amountWithoutFees: product.price,
       totalAmount: totalPriceSingleQty,
+      // keep today's markups to be able to take back the fees (undo or later close of a group order): until then
+      // categories can be edited and their link to this buy (ItemCategoryMapping) can move to a later buy
+      categoryFees: {
+        create: product.categories.map((category) => ({
+          categoryId: category.id,
+          markupFixed: category.markupFixed,
+          markupPercentage: category.markupPercentage,
+          markupDestinationId: category.markupDestinationId,
+        })),
+      },
     }
     if (groupId) {
       // group-order buys are only reserved (type 4) and booked when the group order is closed;
@@ -340,22 +350,11 @@ export const buyItem = async (
       transaction["groupOrder"] = { connect: { id: groupId } }
       transaction.type = 4
       delete transaction.clearingAccount
-      // fees are calculated on close - keep today's markups: until then categories can be edited and their
-      // link to this buy (ItemCategoryMapping) can move to a later buy
-      transaction.categoryFees = {
-        create: product.categories.map((category) => ({
-          categoryId: category.id,
-          markupFixed: category.markupFixed,
-          markupPercentage: category.markupPercentage,
-          markupDestinationId: category.markupDestinationId,
-        })),
-      }
     }
 
     for (let i = 1; i <= quantity; i++) {
-      await tx.transaction.create({
-        data: transaction
-      })
+      const created = await tx.transaction.create({ data: transaction })
+      transactionIds.push(created.id)
       if (groupId) {
         continue
       }
@@ -376,5 +375,6 @@ export const buyItem = async (
         }
       }
     }
+    return transactionIds
   })
 }

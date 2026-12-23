@@ -1,15 +1,19 @@
 import type { ProcurementItem } from "~/generated/prisma/client"
 import { Coins } from "lucide-react"
 import { useSession } from "next-auth/react"
-import { type ReactNode, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { z } from "zod"
 import { calculateAdditionalPricing, categoryFeesAsMarkups } from "~/helper/dataProcessing"
 import { BILLING_TOLERANCE } from "~/helper/globalTypes"
+import { formatEuro, unknownUserName } from "~/helper/generalFunctions"
 import { type Tid, id } from "~/helper/zodTypes"
 import { type RouterOutputs, api } from "~/utils/api"
-import ActionResponsePopup, { type AnimationHandle, animate } from "../General/ActionResponsePopup"
 import { ConfirmationModal } from "../General/ConfirmationModal"
 import DecimalInput from "../General/DecimalInput"
+import Field from "../General/Field"
+import { toast } from "../General/Toast"
+import { switchOptionClasses } from "../Layout/PageHeader"
+import { GroupOrderEntries } from "../PageComponents/GroupOrderCard"
 
 type UserItemList = {
   [user: Tid]: {
@@ -56,8 +60,6 @@ type Split = {
 
 type Props = {
   group: RouterOutputs["groupOrders"]["getInProgress"][number]
-  /** further buttons, shown right in the row of the "Abrechnen" button */
-  actions?: ReactNode
 }
 
 const buildDerivedGroupData = (group: RouterOutputs["groupOrders"]["getInProgress"][number]) => {
@@ -73,7 +75,7 @@ const buildDerivedGroupData = (group: RouterOutputs["groupOrders"]["getInProgres
       } else {
         userItemList[element.userId] = {
           items: [item],
-          username: element.user.name ?? "",
+          username: element.user.name ?? unknownUserName,
         }
       }
     })
@@ -113,10 +115,9 @@ const buildDerivedGroupData = (group: RouterOutputs["groupOrders"]["getInProgres
 }
 
 const GroupOrderSplit = (props: Props) => {
-  const { group, actions } = props
+  const { group } = props
 
   const trpcUtils = api.useUtils()
-  const animationRef = useRef<AnimationHandle>(null)
   const { data: sessionData } = useSession()
 
   const allUserRequest = api.user.getAllUsers.useQuery()
@@ -228,8 +229,12 @@ const GroupOrderSplit = (props: Props) => {
       .reduce((sum, item) => sum + item.finalCost, 0) + itemBuysSum
   // the total has to cover at least the single items
   const totalAmountTooLow =
-    totalItems > 0 && allUsersOverwritten === undefined && costMode === "total" && totalAmount < itemBuysSum
-  const totalMismatch = Number.isNaN(expectedTotal) || Math.abs(billedTotal - expectedTotal) > BILLING_TOLERANCE
+    totalItems > 0 &&
+    allUsersOverwritten === undefined &&
+    costMode === "total" &&
+    totalAmount < itemBuysSum
+  const totalMismatch =
+    Number.isNaN(expectedTotal) || Math.abs(billedTotal - expectedTotal) > BILLING_TOLERANCE
 
   const closeGroupOrderRequest = api.groupOrders.close.useMutation()
 
@@ -254,8 +259,8 @@ const GroupOrderSplit = (props: Props) => {
       })),
     }))
 
-    await closeGroupOrderRequest.mutateAsync(
-      {
+    try {
+      await closeGroupOrderRequest.mutateAsync({
         groupId: group.id,
         destination,
         split: splitSubmit ?? {},
@@ -264,221 +269,211 @@ const GroupOrderSplit = (props: Props) => {
           const price = itemBuyPrices[order.id]
           return price === undefined ? [] : [{ id: order.id, price }]
         }),
-      },
-      {
-        onError: (error) => {
-          console.error(error)
-          animate(animationRef, "failure", error.message)
-        },
-        onSuccess: () => {
-          animate(animationRef, "success")
-        },
-      },
-    )
+      })
+      toast.success("Gruppen-Kauf abgerechnet")
+    } catch {
+      // already reported (see utils/api.ts)
+    }
     await trpcUtils.user.invalidate()
     await trpcUtils.groupOrders.invalidate()
   }
 
   return (
-    <>
-      <div className="container">
-        {totalItems > 0 && (
-          <>
-            <div className="mt-4 flex flex-row items-center gap-2">
-              <p className="text-sm">Kosten</p>
-              <div className="join">
-                <button
-                  className={`btn join-item btn-sm ${costMode === "total" ? "btn-primary" : "btn-outline"}`}
-                  onClick={() => setCostMode("total")}
-                >
-                  Gesamt
-                </button>
-                <button
-                  className={`btn join-item btn-sm ${costMode === "group" ? "btn-primary" : "btn-outline"}`}
-                  onClick={() => setCostMode("group")}
-                >
-                  Nur Gruppen-Artikel
-                </button>
-              </div>
-              <label
-                className={`input input-sm w-28
-                  ${Number.isNaN(totalAmount) || totalAmountTooLow ? "input-error" : ""} \
-                  ${allUsersOverwritten !== undefined ? "input-warning!" : ""}`}
+    <div className="flex flex-col gap-5">
+      {totalItems > 0 && (
+        <section className="rounded-box border-base-content/10 bg-base-200 border p-4">
+          <h3 className="text-sm font-semibold">Was hat der Einkauf gekostet?</h3>
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div
+              className="rounded-field bg-base-300 flex p-1 sm:w-96"
+              role="group"
+              aria-label="Der Betrag enthält"
+            >
+              <button
+                type="button"
+                aria-pressed={costMode === "total"}
+                className={switchOptionClasses(costMode === "total")}
+                onClick={() => setCostMode("total")}
               >
-                <DecimalInput
-                  min={0}
-                  onChange={setTotalAmount}
-                  value={
-                    allUsersOverwritten === undefined
-                      ? totalAmount || undefined // show the 0 only as placeholder
-                      : +(allUsersOverwritten + (costMode === "total" ? itemBuysSum : 0)).toFixed(2)
-                  }
-                  placeholder="0"
-                  className="grow"
-                  disabled={allUsersOverwritten !== undefined}
-                />
-                <span>€</span>
-              </label>
-              {allUsersOverwritten !== undefined && <p className="text-sm text-warning">(verändert)</p>}
-              {costMode === "total" && itemBuysSum > 0 && allUsersOverwritten === undefined && (
-                <p className="text-sm text-base-content/60">
-                  − {itemBuysSum.toFixed(2)}€ Einzel-Artikel = {groupAmount.toFixed(2)}€
-                </p>
-              )}
+                Gesamter Einkauf
+              </button>
+              <button
+                type="button"
+                aria-pressed={costMode === "group"}
+                className={switchOptionClasses(costMode === "group")}
+                onClick={() => setCostMode("group")}
+              >
+                Nur Gruppen-Artikel
+              </button>
             </div>
-            {totalAmountTooLow ? (
-              <p className="mt-1 text-sm text-error">
-                Die Gesamtkosten müssen mindestens die Einzel-Artikel ({itemBuysSum.toFixed(2)}€) abdecken.
-              </p>
-            ) : (
-              totalMismatch && (
-                <p className="mt-1 text-sm text-error">
-                  Die angepassten Kosten ergeben zusammen nicht die Gesamtkosten.
-                </p>
-              )
-            )}
-            <div className="divider text-sm text-base-content/60">Gruppen-Artikel</div>
-            <div className="overflow-x-auto">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Artikel</th>
-                    <th>Kosten</th>
-                    <th>Kosten anpassen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {split.map((userContent) =>
-                    userContent.procurementWishs.map((proc) =>
-                      proc.items.map((item, index) => (
-                        <tr key={`${proc.id}-${item.item.id}-${index}`}>
-                          <th>{userItemList[userContent.user]?.username}</th>
-                          <td>{item.item.name}</td>
-                          <td>
-                            <span>{item.finalCost.toFixed(2)}€</span>
-                            <span className="text-xs">
-                              {" "}
-                              +{" "}
-                              {calculateAdditionalPricing(
-                                item.finalCost ?? 0,
-                                item.item.categories,
-                              ).toFixed(2)}
-                              €
-                            </span>
-                          </td>
-                          <td>
-                            <DecimalInput
-                              min={0}
-                              value={item.overwritenCost || undefined}
-                              onChange={(cost) => overwriteUserExpence(cost, `${proc.id}-${item.item.id}`)}
-                              className="input input-sm max-w-24"
-                            />
-                          </td>
-                        </tr>
-                      )),
-                    ),
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {pendingItemBuys.length > 0 && (
-          <div className="overflow-x-auto">
-            <div className="divider text-sm text-base-content/60">Einzel-Artikel</div>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Artikel</th>
-                  <th>Kosten</th>
-                  <th>Kosten anpassen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pendingItemBuys.map((order) => {
-                  const price = itemBuyPrices[order.id] ?? order.amountWithoutFees ?? 0
-                  return (
-                    <tr key={order.id}>
-                      <th>{order.user.name}</th>
-                      <td>{order.items.map((mapping) => mapping.item.name).join(", ")}</td>
-                      <td>
-                        <span>{price.toFixed(2)}€</span>
-                        <span className="text-xs">
-                          {" "}
-                          +{" "}
-                          {calculateAdditionalPricing(
-                            price,
-                            categoryFeesAsMarkups(order.categoryFees),
-                          ).toFixed(2)}
-                          €
-                        </span>
-                      </td>
-                      <td>
-                        <DecimalInput
-                          min={0}
-                          value={itemBuyPrices[order.id]}
-                          placeholder={(order.amountWithoutFees ?? 0).toFixed(2)}
-                          onChange={(cost) =>
-                            setItemBuyPrices((previous) => ({
-                              ...previous,
-                              [order.id]: Number.isNaN(cost) ? undefined : cost,
-                            }))
-                          }
-                          className="input input-sm max-w-24"
-                        />
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <label
+              className={`input w-full sm:w-36 ${Number.isNaN(totalAmount) || totalAmountTooLow ? "input-error" : ""} ${allUsersOverwritten !== undefined ? "input-warning!" : ""}`}
+            >
+              <DecimalInput
+                min={0}
+                onChange={setTotalAmount}
+                value={
+                  allUsersOverwritten === undefined
+                    ? totalAmount || undefined // show the 0 only as placeholder
+                    : +(allUsersOverwritten + (costMode === "total" ? itemBuysSum : 0)).toFixed(2)
+                }
+                placeholder="0"
+                className="grow text-right font-semibold"
+                aria-label="Kosten"
+                disabled={allUsersOverwritten !== undefined}
+              />
+              <span>€</span>
+            </label>
           </div>
-        )}
+          {allUsersOverwritten !== undefined && (
+            <p className="text-warning mt-2 text-sm">
+              Summe der angepassten Kosten, da sie den eingegebenen Betrag übersteigen.
+            </p>
+          )}
+          {costMode === "total" && itemBuysSum > 0 && allUsersOverwritten === undefined && (
+            <p className="mt-2 text-sm">
+              Davon {formatEuro(itemBuysSum)} für Einzel-Artikel, bleiben {formatEuro(groupAmount)}{" "}
+              für Gruppen-Artikel.
+            </p>
+          )}
+          {totalAmountTooLow ? (
+            <p role="alert" className="text-error mt-2 text-sm">
+              Der Betrag muss mindestens die Einzel-Artikel ({formatEuro(itemBuysSum)}) abdecken.
+            </p>
+          ) : (
+            totalMismatch && (
+              <p role="alert" className="text-error mt-2 text-sm">
+                Die angepassten Kosten ergeben zusammen nicht die Gesamtkosten.
+              </p>
+            )
+          )}
+        </section>
+      )}
 
-        <div className="mt-6 flex flex-row flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-1 flex-row items-center gap-2">
-            <p className="text-sm">Gezahlt von:</p>
+      <GroupOrderEntries
+        title="Gruppen-Artikel"
+        entries={split.flatMap((userContent) =>
+          userContent.procurementWishs.flatMap((proc) =>
+            proc.items.map((item, index) => ({
+              id: `${proc.id}-${item.item.id}-${index}`,
+              userName: userItemList[userContent.user]?.username,
+              items: item.item.name,
+              aside: (
+                <CostInput
+                  label={`Kosten für ${item.item.name} von ${userItemList[userContent.user]?.username}`}
+                  cost={item.finalCost}
+                  fees={calculateAdditionalPricing(item.finalCost ?? 0, item.item.categories)}
+                  value={item.overwritenCost || undefined}
+                  onChange={(cost) => overwriteUserExpence(cost, `${proc.id}-${item.item.id}`)}
+                />
+              ),
+            })),
+          ),
+        )}
+      />
+
+      <GroupOrderEntries
+        title="Einzel-Artikel"
+        entries={pendingItemBuys.map((order) => {
+          const price = itemBuyPrices[order.id] ?? order.amountWithoutFees ?? 0
+          const items = order.items.map((mapping) => mapping.item.name).join(", ")
+          return {
+            id: order.id,
+            userName: order.user.name ?? unknownUserName,
+            items,
+            aside: (
+              <CostInput
+                label={`Kosten für ${items} von ${order.user.name ?? unknownUserName}`}
+                cost={price}
+                fees={calculateAdditionalPricing(price, categoryFeesAsMarkups(order.categoryFees))}
+                value={itemBuyPrices[order.id]}
+                onChange={(cost) =>
+                  setItemBuyPrices((previous) => ({
+                    ...previous,
+                    [order.id]: Number.isNaN(cost) ? undefined : cost,
+                  }))
+                }
+              />
+            ),
+          }
+        })}
+      />
+
+      <div className="border-base-content/10 flex flex-col gap-3 border-t pt-5 sm:flex-row sm:items-end">
+        <div className="flex-1">
+          <Field
+            label="Wer hat bezahlt? (bekommt die Gutschrift)"
+            error={destinationError ? "Wähle eine Person aus." : undefined}
+          >
             <select
-              className={`select select-bordered select-sm w-full max-w-xs font-bold ${destinationError ? "select-error" : ""
-                }`}
-              id="sel-dest-user"
+              className={`select w-full sm:max-w-xs ${destinationError ? "select-error" : ""}`}
               value={destination}
-              onChange={(e) => {
-                setSelectedDestination(e.target.value)
-              }}
+              onChange={(e) => setSelectedDestination(e.target.value)}
             >
               {allUserRequest.data?.map((user) => (
-                <option value={user.id} key={user.id} className="">
-                  {user.name}
+                <option value={user.id} key={user.id}>
+                  {user.name ?? unknownUserName}
                 </option>
               ))}
             </select>
-            <button
-              className="btn btn-primary btn-sm"
-              disabled={totalMismatch}
-              onClick={() => setCloseGroupOrderModalOpen(true)}
-            >
-              <Coins className="h-4 w-4" />
-              Abrechnen
-            </button>
-          </div>
-          {actions}
+          </Field>
         </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={totalMismatch || closeGroupOrderRequest.isPending}
+          onClick={() => setCloseGroupOrderModalOpen(true)}
+        >
+          <Coins className="h-4 w-4" />
+          {formatEuro(Number.isNaN(billedTotal) ? 0 : billedTotal)} abrechnen
+        </button>
       </div>
-      <ActionResponsePopup ref={animationRef} />
 
       <ConfirmationModal
         open={closeGroupOrderModalOpen}
         proceed={closeGroupOrder}
         close={() => setCloseGroupOrderModalOpen(false)}
+        title="Gruppen-Kauf abrechnen?"
+        proceedText="Abrechnen"
       >
-        <p className="py-4">Bestellung unveränderlich abrechnen</p>
+        <p>
+          {formatEuro(billedTotal)} (zzgl. Aufpreise) werden von den Teilnehmenden abgebucht und{" "}
+          {allUserRequest.data?.find((user) => user.id === destination)?.name ?? unknownUserName}{" "}
+          gutgeschrieben. Die Kosten können danach nicht mehr geändert werden.
+        </p>
       </ConfirmationModal>
-    </>
+    </div>
   )
 }
+
+const CostInput = (props: {
+  label: string
+  cost: number
+  fees: number
+  /** undefined: the cost is calculated */
+  value: number | undefined
+  onChange: (cost: number) => void
+}) => (
+  <div className="ml-auto flex items-center gap-3">
+    {props.fees > 0 && (
+      <span className="text-base-content/80 text-right text-xs">
+        + {formatEuro(props.fees)}
+        <br />
+        Aufpreis
+      </span>
+    )}
+    <label className="input input-sm w-28">
+      <DecimalInput
+        min={0}
+        value={props.value}
+        placeholder={props.cost.toFixed(2).replace(".", ",")}
+        onChange={props.onChange}
+        className="placeholder:text-base-content/80 min-w-0 grow text-right"
+        aria-label={props.label}
+      />
+      <span>€</span>
+    </label>
+  </div>
+)
 
 export default GroupOrderSplit

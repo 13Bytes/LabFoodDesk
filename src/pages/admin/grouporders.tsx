@@ -1,19 +1,14 @@
-import {
-  Calendar,
-  CheckCircle,
-  DollarSign,
-  Plus,
-  Repeat,
-  Users,
-  XCircle
-} from "lucide-react"
-import React, { useState } from "react"
+import { unknownUserName } from "~/helper/generalFunctions"
+import { Calendar, CheckCircle, Coins, Repeat, Users, XCircle } from "lucide-react"
+import { useState } from "react"
 import GrouporderForm from "~/components/Forms/GrouporderForm"
 import GrouporderTemplateForm from "~/components/Forms/GrouporderTemplateForm"
 import { Pagination } from "~/components/General/Pagination"
+import EditButton from "~/components/General/EditButton"
+import AdminSectionCard from "~/components/Layout/AdminSectionCard"
 import Modal from "~/components/Layout/Modal"
+import PageHeader from "~/components/Layout/PageHeader"
 import RegularPage from "~/components/Layout/RegularPage"
-import StatCard from "~/components/PageComponents/StatsCard"
 import { weekdays } from "~/helper/globalTypes"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
@@ -38,7 +33,7 @@ const GroupOrdersPage = () => {
       },
     },
   )
-  const [page, setPage] = React.useState(0)
+  const [page, setPage] = useState(0)
   const maxPage = hasNextPage ? Infinity : page
 
   const [addGrouporderModalOpen, setAddGrouporderModalOpen] = useState<Tid | boolean>(false)
@@ -76,7 +71,7 @@ const GroupOrdersPage = () => {
       <th>Name</th>
       <th className="hidden md:table-cell">Kategorie</th>
       <th className="hidden md:table-cell">Anlegen</th>
-      <th className="hidden text-right sm:table-cell">Aktionen</th>
+      <th aria-label="Aktionen" />
     </tr>
   )
 
@@ -84,9 +79,9 @@ const GroupOrdersPage = () => {
     <tr>
       <th>Datum</th>
       <th>Name</th>
-      <th className="text-center">Status</th>
+      <th className="hidden sm:table-cell">Status</th>
       <th className="hidden md:table-cell">Bestellungen</th>
-      <th className="hidden text-right sm:table-cell">Aktionen</th>
+      <th aria-label="Aktionen" />
     </tr>
   )
 
@@ -94,28 +89,28 @@ const GroupOrdersPage = () => {
     switch (status) {
       case 0:
         return (
-          <span className="badge badge-info gap-1">
+          <span className="badge badge-soft badge-sm badge-info gap-1 whitespace-nowrap">
             <Calendar className="h-3 w-3" />
             Offen
           </span>
         )
       case 5:
         return (
-          <span className="badge badge-warning gap-1">
-            <DollarSign className="h-3 w-3" />
-            Bezahlt
+          <span className="badge badge-soft badge-sm badge-warning gap-1 whitespace-nowrap">
+            <Coins className="h-3 w-3" />
+            Abrechnung offen
           </span>
         )
       case 6:
         return (
-          <span className="badge badge-success gap-1">
+          <span className="badge badge-soft badge-sm badge-success gap-1 whitespace-nowrap">
             <CheckCircle className="h-3 w-3" />
-            Abgeschlossen
+            Abgerechnet
           </span>
         )
       case 99:
         return (
-          <span className="badge badge-error gap-1">
+          <span className="badge badge-soft badge-sm badge-error gap-1 whitespace-nowrap">
             <XCircle className="h-3 w-3" />
             Storniert
           </span>
@@ -127,270 +122,194 @@ const GroupOrdersPage = () => {
 
   return (
     <RegularPage>
-      <div className="space-y-8">
-        {/* Templates Section */}
-        <div className="card border border-base-300 bg-base-100 shadow-xl">
-          <div className="card-body p-4 sm:p-6">
-            {/* Header Section */}
-            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-3">
-                <Repeat className="h-6 w-6 text-primary" />
-                <h2 className="text-2xl font-bold text-base-content">Wiederholungen</h2>
-              </div>
-              <button
-                className="btn btn-primary btn-sm gap-2 sm:btn-md"
-                onClick={() => setGrouporderTemplateModalOpen(true)}
-              >
-                <Plus className="h-5 w-5" />
-                Wiederholung
-              </button>
-            </div>
-
-            {/* Statistics Cards */}
-            <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-              <StatCard
-                icon={Repeat}
-                title="Wiederholungen"
-                value={templateCount}
-                description="Werden automatisch angelegt"
-                colorClass="primary"
-              />
-
-              <StatCard
-                icon={Calendar}
-                title="Nächste Deadline"
-                value={
-                  nextTemplateDeadline
-                    ? `${weekdays[nextTemplateDeadline.date.getDay()]?.slice(0, 2)}, ${formatTime(nextTemplateDeadline.date)}`
-                    : "–"
-                }
-                description={nextTemplateDeadline?.name ?? "Keine Wiederholung"}
-                colorClass="info"
-              />
-            </div>
-
-            {/* Loading State */}
-            {allOrderTemplateRequest.isLoading && (
-              <div className="flex justify-center py-12">
-                <span className="loading loading-spinner loading-lg text-primary"></span>
-              </div>
-            )}
-
-            {/* Empty State */}
-            {!allOrderTemplateRequest.isLoading && templateCount === 0 && (
-              <div className="py-12 text-center">
-                <div className="space-y-2 text-base-content/50">
-                  <Repeat className="mx-auto h-16 w-16 opacity-30" />
-                  <p className="text-lg">Keine Wiederholungen vorhanden</p>
-                  <p className="text-sm">Erstelle deine erste Wiederholung mit dem Button oben</p>
-                </div>
-              </div>
-            )}
-
-            {/* Table */}
-            {!allOrderTemplateRequest.isLoading && templateCount > 0 && (
-              <div className="overflow-x-auto rounded-lg border border-base-300">
-                <table className="table table-zebra">
-                  <thead className="bg-base-200">
-                    {legendTemplatesRow}
-                  </thead>
-                  <tbody>
-                    {allOrderTemplateRequest.data?.map((item) => (
-                      <tr
-                        key={item.id}
-                        className="cursor-pointer transition-colors hover:bg-base-200/50"
-                        onClick={() => setGrouporderTemplateModalOpen(item.id)}
-                      >
-                        <td>
-                          <div className="flex flex-col">
-                            <span className="font-bold">{weekdays[item.weekday]}</span>
-                            <span className="text-xs text-base-content/60">
-                              {formatTime(item.ordersCloseAt)}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="font-bold">{item.name}</div>
-                        </td>
-                        <td className="hidden md:table-cell">
-                          {item.defaultCategory ? (
-                            <span className="badge badge-outline badge-sm">{item.defaultCategory.name}</span>
-                          ) : (
-                            <span className="text-sm text-base-content/40">Alle</span>
-                          )}
-                        </td>
-                        <td className="hidden md:table-cell">
-                          <span className="text-sm">{item.ordersStartsAt} h vorher</span>
-                        </td>
-                        <td className="hidden text-right sm:table-cell">
-                          <button className="btn btn-ghost btn-sm hover:btn-primary">
-                            Details
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+      <PageHeader title="Gruppen-Käufe" />
+      <AdminSectionCard
+        icon={Users}
+        title="Termine"
+        actionButton={{
+          label: "Neuer Gruppen-Kauf",
+          onClick: () => setAddGrouporderModalOpen(true),
+        }}
+        statistics={[
+          {
+            icon: Calendar,
+            title: "Offen",
+            value: openOrders,
+            description: "Bestellungen möglich",
+            colorClass: "info",
+          },
+          {
+            icon: Coins,
+            title: "Abrechnung offen",
+            value: paidOrders,
+            description: "Wird gerade eingekauft",
+            colorClass: "warning",
+          },
+          {
+            icon: CheckCircle,
+            title: "Abgerechnet",
+            value: completedOrders,
+            description: "Auf dieser Seite",
+            colorClass: "success",
+          },
+        ]}
+        isLoading={isLoading}
+        isEmpty={totalOrders === 0}
+        emptyStateText="Keine Gruppen-Käufe vorhanden"
+        emptyStateSubtext="Lege oben den ersten an."
+      >
+        <div className="rounded-field border-base-content/10 overflow-x-auto border">
+          <table className="max-sm:table-sm table">
+            <thead className="bg-base-200">{legendRow}</thead>
+            <tbody>
+              {currentPageOrders.map((order) => (
+                <tr key={order.id}>
+                  <td>
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-white">
+                        {order.ordersCloseAt.toLocaleDateString("de", {
+                          weekday: "short",
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </span>
+                      <span className="text-base-content/80 text-xs">
+                        {formatTime(order.ordersCloseAt)}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="font-semibold text-white">{order.name}</div>
+                    <div className="mt-1 sm:hidden">{getStatusBadge(order.status)}</div>
+                    <p className="text-base-content/80 mt-0.5 text-xs md:hidden">
+                      {order.orders.length}{" "}
+                      {order.orders.length === 1 ? "Bestellung" : "Bestellungen"}
+                    </p>
+                  </td>
+                  <td className="hidden sm:table-cell">{getStatusBadge(order.status)}</td>
+                  <td className="hidden md:table-cell">
+                    <div className="flex flex-wrap gap-1">
+                      {order.orders.length > 0 ? (
+                        order.orders.map((ord) => (
+                          <span key={ord.id} className="badge badge-outline badge-sm">
+                            {ord.user.name ?? unknownUserName}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-base-content/80 text-sm">Keine Bestellungen</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="text-right">
+                    <EditButton
+                      name={order.name}
+                      onClick={() => setAddGrouporderModalOpen(order.id)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+        <Pagination page={page} maxPage={maxPage} setPage={setPage} fetchNextPage={fetchNextPage} />
+      </AdminSectionCard>
 
-        {/* Group Orders Section */}
-        <div className="card border border-base-300 bg-base-100 shadow-xl">
-          <div className="card-body p-4 sm:p-6">
-            {/* Header Section */}
-            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-3">
-                <Users className="h-6 w-6 text-primary" />
-                <h2 className="text-2xl font-bold text-base-content">Gruppen-Käufe</h2>
-              </div>
-              <button
-                className="btn btn-primary btn-sm gap-2 sm:btn-md"
-                onClick={() => setAddGrouporderModalOpen(true)}
-              >
-                <Plus className="h-5 w-5" />
-                Gruppenbestellung
-              </button>
-            </div>
-
-            {/* Statistics Cards */}
-            <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-              <StatCard
-                icon={Calendar}
-                title="Offen"
-                value={openOrders}
-                description="In Bestellung"
-                colorClass="info"
-              />
-
-              <StatCard
-                icon={DollarSign}
-                title="Abrechnung ausstehen"
-                value={paidOrders}
-                description="Noch nicht abgeschlossen"
-                colorClass="warning"
-              />
-
-              <StatCard
-                icon={CheckCircle}
-                title="Abgeschlossen"
-                value={completedOrders}
-                description="Fertig"
-                colorClass="success"
-              />
-            </div>
-
-            {/* Loading State */}
-            {isLoading && (
-              <div className="flex justify-center py-12">
-                <span className="loading loading-spinner loading-lg text-primary"></span>
-              </div>
-            )}
-
-            {/* Empty State */}
-            {!isLoading && totalOrders === 0 && (
-              <div className="py-12 text-center">
-                <div className="space-y-2 text-base-content/50">
-                  <Users className="mx-auto h-16 w-16 opacity-30" />
-                  <p className="text-lg">Keine Gruppenbestellungen vorhanden</p>
-                  <p className="text-sm">
-                    Erstelle deine erste Gruppenbestellung mit dem Button oben
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Table */}
-            {!isLoading && totalOrders > 0 && (
-              <div className="overflow-x-auto rounded-lg border border-base-300">
-                <table className="table table-zebra">
-                  <thead className="bg-base-200">
-                    {legendRow}
-                  </thead>
-                  <tbody>
-                    {currentPageOrders.map((order) => (
-                      <tr
-                        key={order.id}
-                        className="cursor-pointer transition-colors hover:bg-base-200/50"
-                        onClick={() => setAddGrouporderModalOpen(order.id)}
-                      >
-                        <td>
-                          <div className="flex flex-col">
-                            <span className="font-bold">
-                              {order.ordersCloseAt.toLocaleDateString("de", {
-                                weekday: "short",
-                                day: "numeric",
-                                month: "short",
-                              })}
-                            </span>
-                            <span className="text-xs text-base-content/60">
-                              {formatTime(order.ordersCloseAt)}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="font-bold">{order.name}</div>
-                        </td>
-                        <td className="text-center">{getStatusBadge(order.status)}</td>
-                        <td className="hidden md:table-cell">
-                          <div className="flex flex-wrap gap-1">
-                            {order.orders.length > 0 ? (
-                              order.orders.map((ord) => (
-                                <span key={ord.id} className="badge badge-outline badge-sm">
-                                  {ord.user.name}
-                                </span>
-                              ))
-                            ) : (
-                              <span className="text-sm text-base-content/40">
-                                Keine Bestellungen
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="hidden text-right sm:table-cell">
-                          <button className="btn btn-ghost btn-sm hover:btn-primary">
-                            Details
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Pagination */}
-            {totalOrders > 0 && (
-              <div className="flex justify-center">
-                <Pagination page={page} maxPage={maxPage} setPage={setPage} fetchNextPage={fetchNextPage} />
-              </div>
-            )}
-          </div>
+      <AdminSectionCard
+        icon={Repeat}
+        title="Wiederholungen"
+        actionButton={{
+          label: "Neue Wiederholung",
+          onClick: () => setGrouporderTemplateModalOpen(true),
+        }}
+        statistics={[
+          {
+            icon: Repeat,
+            title: "Wiederholungen",
+            value: templateCount,
+            description: "Legen Termine automatisch an",
+            colorClass: "primary",
+          },
+          {
+            icon: Calendar,
+            title: "Nächste Deadline",
+            value: nextTemplateDeadline
+              ? `${weekdays[nextTemplateDeadline.date.getDay()]?.slice(0, 2)}, ${formatTime(nextTemplateDeadline.date)}`
+              : "–",
+            description: nextTemplateDeadline?.name ?? "Keine Wiederholung",
+            colorClass: "info",
+          },
+        ]}
+        isLoading={allOrderTemplateRequest.isLoading}
+        isEmpty={templateCount === 0}
+        emptyStateText="Keine Wiederholungen vorhanden"
+        emptyStateSubtext="Mit einer Wiederholung werden Gruppen-Käufe jede Woche automatisch angelegt."
+      >
+        <div className="rounded-field border-base-content/10 overflow-x-auto border">
+          <table className="max-sm:table-sm table">
+            <thead className="bg-base-200">{legendTemplatesRow}</thead>
+            <tbody>
+              {allOrderTemplateRequest.data?.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-white">{weekdays[item.weekday]}</span>
+                      <span className="text-base-content/80 text-xs">
+                        {formatTime(item.ordersCloseAt)}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="font-semibold text-white">{item.name}</div>
+                    <p className="text-base-content/80 mt-0.5 text-xs md:hidden">
+                      {item.defaultCategory?.name ?? "Alle Kategorien"}, {item.ordersStartsAt} h
+                      vorher
+                    </p>
+                  </td>
+                  <td className="hidden md:table-cell">
+                    {item.defaultCategory ? (
+                      <span className="badge badge-outline badge-sm">
+                        {item.defaultCategory.name}
+                      </span>
+                    ) : (
+                      <span className="text-base-content/80 text-sm">Alle</span>
+                    )}
+                  </td>
+                  <td className="hidden md:table-cell">
+                    <span className="text-sm">{item.ordersStartsAt} h vorher</span>
+                  </td>
+                  <td className="text-right">
+                    <EditButton
+                      name={item.name}
+                      onClick={() => setGrouporderTemplateModalOpen(item.id)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+      </AdminSectionCard>
 
-        {/* Modals */}
-        <Modal setOpen={setAddGrouporderModalOpen} open={!!addGrouporderModalOpen}>
-          <GrouporderForm
-            finishAction={() => {
-              setAddGrouporderModalOpen(false)
-            }}
-            id={typeof addGrouporderModalOpen === "string" ? addGrouporderModalOpen : undefined}
-          />
-        </Modal>
-        <Modal setOpen={setGrouporderTemplateModalOpen} open={!!grouporderTemplateModalOpen}>
-          <GrouporderTemplateForm
-            finishAction={() => {
-              setGrouporderTemplateModalOpen(false)
-            }}
-            id={
-              typeof grouporderTemplateModalOpen === "string"
-                ? grouporderTemplateModalOpen
-                : undefined
-            }
-          />
-        </Modal>
-      </div>
+      <Modal setOpen={setAddGrouporderModalOpen} open={!!addGrouporderModalOpen}>
+        <GrouporderForm
+          finishAction={() => {
+            setAddGrouporderModalOpen(false)
+          }}
+          id={typeof addGrouporderModalOpen === "string" ? addGrouporderModalOpen : undefined}
+        />
+      </Modal>
+      <Modal setOpen={setGrouporderTemplateModalOpen} open={!!grouporderTemplateModalOpen}>
+        <GrouporderTemplateForm
+          finishAction={() => {
+            setGrouporderTemplateModalOpen(false)
+          }}
+          id={
+            typeof grouporderTemplateModalOpen === "string"
+              ? grouporderTemplateModalOpen
+              : undefined
+          }
+        />
+      </Modal>
     </RegularPage>
   )
 }

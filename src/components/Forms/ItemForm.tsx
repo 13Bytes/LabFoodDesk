@@ -4,6 +4,7 @@ import type { SubmitHandler } from "react-hook-form"
 import { Controller, useForm } from "react-hook-form"
 import { z } from "zod"
 import DecimalInput from "~/components/General/DecimalInput"
+import Field from "~/components/General/Field"
 import { type Tid, formCategories, id } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 import CategorySelector from "../FormElements/CategorySelector"
@@ -52,13 +53,13 @@ const ItemForm = (props: Props) => {
     () =>
       props.id
         ? {
-          ...currentItem.data,
-          account: currentItem.data?.accountId,
-          categories: currentItem.data?.categories.map((category) => ({
-            label: category.name,
-            value: category.id,
-          })),
-        }
+            ...currentItem.data,
+            account: currentItem.data?.accountId,
+            categories: currentItem.data?.categories.map((category) => ({
+              label: category.name,
+              value: category.id,
+            })),
+          }
         : { name: "", price: 0, deposit: 0, for_grouporders: false, categories: [] },
     [currentItem.data, props.id],
   )
@@ -75,10 +76,14 @@ const ItemForm = (props: Props) => {
     if (data.account === "") {
       setError("account", { type: "required" }, { shouldFocus: true })
     } else {
-      if (!!props.id) {
-        await updateItemRequest.mutateAsync({ id: props.id, ...dataToSend })
-      } else {
-        await createItemRequest.mutateAsync(dataToSend)
+      try {
+        if (props.id) {
+          await updateItemRequest.mutateAsync({ id: props.id, ...dataToSend })
+        } else {
+          await createItemRequest.mutateAsync(dataToSend)
+        }
+      } catch {
+        return // already reported (see utils/api.ts)
       }
 
       await trpcUtils.item.getAll.invalidate()
@@ -89,25 +94,20 @@ const ItemForm = (props: Props) => {
 
   return (
     <>
-      <h3 className="text-lg font-bold">Neues Item</h3>
-      <div className="py-4">
+      <h2 className="mb-4 pr-10 text-lg font-bold text-white">
+        {props.id ? "Produkt bearbeiten" : "Neues Produkt"}
+      </h2>
+      <div>
         <form onSubmit={addItemSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Name</span>
-            </label>
+          <Field label="Name" error={errors.name?.message}>
             <input
               type="text"
               {...addItemRegister("name", { required: true })}
-              className="input input-primary w-full max-w-md"
+              className="input w-full"
               placeholder="Name"
             />
-            {errors.name && <p>{errors.name.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Preis [€]</span>
-            </label>
+          </Field>
+          <Field label="Preis [€]" error={errors.price?.message}>
             <Controller
               control={control}
               name="price"
@@ -118,17 +118,13 @@ const ItemForm = (props: Props) => {
                   value={field.value}
                   onChange={field.onChange}
                   onBlur={field.onBlur}
-                  className="input input-primary w-full max-w-md"
+                  className="input w-full"
                   placeholder="Preis"
                 />
               )}
             />
-            {errors.price && <p>{errors.price.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Pfand [€] (optional, wird separat gekauft)</span>
-            </label>
+          </Field>
+          <Field label="Pfand [€] (optional, wird separat gekauft)" error={errors.deposit?.message}>
             <Controller
               control={control}
               name="deposit"
@@ -139,30 +135,19 @@ const ItemForm = (props: Props) => {
                   min={0}
                   onChange={(value) => field.onChange(Number.isNaN(value) ? 0 : value)}
                   onBlur={field.onBlur}
-                  className="input input-primary w-full max-w-md"
+                  className="input w-full"
                   placeholder="Pfand"
                 />
               )}
             />
-            {errors.deposit && <p>{errors.deposit.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Kategorien</span>
-            </label>
+          </Field>
+          <Field label="Kategorien" error={errors.categories?.message}>
             <CategorySelector control={control} categories={allCategoriesRequest.data} />
-            {errors.categories && <p>{errors.categories.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Verrechnungkonto für Basis-Preis</span>
-            </label>
-            <select
-              className="select select-bordered select-primary"
-              {...addItemRegister("account", { required: true })}
-            >
+          </Field>
+          <Field label="Verrechnungskonto für Basis-Preis" error={errors.account?.message}>
+            <select className="select w-full" {...addItemRegister("account", { required: true })}>
               <option key="disbld" value="">
-                Auswählen:
+                Auswählen
               </option>
               {clearingAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
@@ -170,16 +155,14 @@ const ItemForm = (props: Props) => {
                 </option>
               ))}
             </select>
-            {errors.account && <p>{errors.account.message}</p>}
-          </div>
-          <div>
-            <input type="checkbox" className="checkbox checkbox-sm mr-3" {...addItemRegister("for_grouporders")} />
-            <span className="label-text text-base">(Nur) Für Gruppenkäufe verwenden</span>
-            {errors.for_grouporders && <p>{errors.for_grouporders.message}</p>}
-          </div>
+          </Field>
+          <label className="flex w-fit cursor-pointer items-center gap-3 py-1">
+            <input type="checkbox" className="checkbox" {...addItemRegister("for_grouporders")} />
+            Nur für Gruppen-Käufe
+          </label>
 
-          <button className="btn btn-primary btn-block mt-1" type="submit">
-            Item Anlegen
+          <button className="btn btn-primary btn-block" type="submit">
+            {props.id ? "Speichern" : "Anlegen"}
           </button>
         </form>
       </div>

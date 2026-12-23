@@ -6,12 +6,13 @@ import {
   createTRPCRouter,
   protectedProcedure,
 } from "~/server/api/trpc"
+import { getSales } from "~/server/helper/sales"
 import {
   averageOverWindow,
   daysPerMonth,
   daysPerWeek,
-  isDepositTransaction,
-  rankByCountPerWeek,
+  personalTitles,
+  summarizeItems,
 } from "~/server/helper/statistics"
 
 // retractions are transfers with a negative amount, booked by the user who requested the money
@@ -63,21 +64,10 @@ export const userRouter = createTRPCRouter({
     const user = await ctx.prisma.user.findUniqueOrThrow({
       where: { id: ctx.session.user.id },
     })
-    // reserved group-order buys (type 4) only count once they are booked as type 0
-    const buyTransactions = await ctx.prisma.transaction.findMany({
-      where: {
-        userId: ctx.session.user.id,
-        type: 0,
-        canceled: false,
-      },
-      select: {
-        totalAmount: true,
-        createdAt: true,
-        note: true,
-        items: { select: { canonicalItemId: true, item: { select: { name: true } } } },
-      },
-      orderBy: { createdAt: "asc" },
-    })
+    const { buys, deposits, soldItems } = await getSales(ctx.prisma)
+    const isOwn = (entry: { userId: string }) => entry.userId === user.id
+    const buyTransactions = buys.filter(isOwn)
+    const ownDeposits = deposits.filter(isOwn)
     const procurementTransactions = await ctx.prisma.transaction.findMany({
       where: {
         moneyDestinationUserId: ctx.session.user.id,
@@ -98,18 +88,14 @@ export const userRouter = createTRPCRouter({
       totalAmountProcured: procurementTransactions.reduce((acc, curr) => acc + curr.totalAmount, 0),
       averagePerWeek: averageOverWindow(buyTransactions, now, daysPerWeek),
       averagePerMonth: averageOverWindow(buyTransactions, now, daysPerMonth),
-      depositPaid: buyTransactions
-        .filter(isDepositTransaction)
-        .reduce((acc, curr) => acc + curr.totalAmount, 0),
-      favoriteItems: rankByCountPerWeek(
-        buyTransactions.flatMap((transaction) =>
-          transaction.items.map((mapping) => ({
-            key: mapping.canonicalItemId,
-            name: mapping.item.name,
-            createdAt: transaction.createdAt,
-          })),
-        ),
-        3,
+      depositPaid: ownDeposits.reduce((acc, curr) => acc + curr.totalAmount, 0),
+      items: summarizeItems(soldItems.filter(isOwn), now).map(
+        ({ revenue: _revenue, ...item }) => item,
+      ),
+      titles: personalTitles(
+        user.id,
+        soldItems,
+        ownDeposits.map((deposit) => deposit.createdAt),
         now,
       ),
     }
@@ -154,7 +140,7 @@ export const userRouter = createTRPCRouter({
     })
   }),
 
-  getAllUsersDetailed: protectedProcedure.query(async ({ ctx }) => {
+  getAllUsersDetailed: adminProcedure.query(async ({ ctx }) => {
     return ctx.prisma.user.findMany({
       select: { name: true, id: true, is_admin: true, balance: true, allowOverdraw: true },
       orderBy: { name: "asc" },

@@ -3,6 +3,7 @@ import { useEffect } from "react"
 import type { SubmitHandler } from "react-hook-form"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
+import Field from "~/components/General/Field"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 
@@ -38,10 +39,14 @@ const ClearingAccountForm = (props: Props) => {
   }, [props.id, reset])
 
   const onSubmit: SubmitHandler<FormType> = async (data) => {
-    if (!!props.id) {
-      await updateRequest.mutateAsync({ id: props.id, ...data })
-    } else {
-      await createRequest.mutateAsync(data)
+    try {
+      if (props.id) {
+        await updateRequest.mutateAsync({ id: props.id, ...data })
+      } else {
+        await createRequest.mutateAsync(data)
+      }
+    } catch {
+      return // already reported (see utils/api.ts)
     }
     await trpcUtils.clearingAccount.invalidate()
     reset()
@@ -50,24 +55,23 @@ const ClearingAccountForm = (props: Props) => {
 
   return (
     <>
-      <h3 className="text-lg font-bold">Neues Verrechnungskonto</h3>
-      <div className="max-w-md py-4">
+      <h2 className="mb-4 pr-10 text-lg font-bold text-white">
+        {props.id ? "Verrechnungskonto bearbeiten" : "Neues Verrechnungskonto"}
+      </h2>
+      <div>
         <form onSubmit={addItemSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Name</span>
-            </label>
+          <Field label="Name">
             <input
               type="text"
               {...addItemRegister("name")}
               defaultValue={clearingAccount.data?.name ?? ""}
-              className="input input-primary w-full"
+              className="input w-full"
               placeholder="Name"
             />
-          </div>
+          </Field>
 
-          <button className="btn btn-primary btn-block mt-1" type="submit">
-            {!!props.id ? "Aktualisieren" : "Anlegen"}
+          <button className="btn btn-primary btn-block" type="submit">
+            {!!props.id ? "Speichern" : "Anlegen"}
           </button>
         </form>
       </div>

@@ -1,57 +1,51 @@
+import { Package } from "lucide-react"
 import { type NextPage } from "next"
-import { useRef } from "react"
-import ActionResponsePopup, {
-  type AnimationHandle,
-  animate,
-} from "~/components/General/ActionResponsePopup"
-import BuyItemCardBig from "~/components/General/BuyItemCardBig"
+import Link from "next/link"
+import { useRouter } from "next/router"
+import BuyItemCard from "~/components/General/BuyItemCard"
+import EmptyState from "~/components/General/EmptyState"
+import PageHeader from "~/components/Layout/PageHeader"
+import RegularPage from "~/components/Layout/RegularPage"
+import { useBuyItem } from "~/helper/useBuyItem"
 import { api } from "~/utils/api"
 
-import { useRouter } from "next/router"
-import CenteredPage from "~/components/Layout/CenteredPage"
-
+/** Target of links to single products */
 const BuySingleItemPage: NextPage = () => {
   const router = useRouter()
-  const trpcUtils = api.useUtils()
-
   const allItemsRequest = api.item.getBuyable.useQuery()
-  const animationRef = useRef<AnimationHandle>(null)
+  const { data: userData } = api.user.getMe.useQuery()
+  const { buyItem, buyDeposit } = useBuyItem()
 
   const userQuery = router.query.filter_string ?? ""
-  const filterString = !Array.isArray(userQuery) ? (userQuery ?? "") : (userQuery[0] ?? "")
+  const filterString = Array.isArray(userQuery) ? (userQuery[0] ?? "") : userQuery
 
-  const displayedItems = allItemsRequest.data?.filter((item) => {
-    return item.name.toLowerCase().includes(filterString.toLowerCase())
-  })
-
-  const apiBuyOneItem = api.item.buyOneItem.useMutation()
-  const buyAction = async (itemID: string) => {
-    await apiBuyOneItem.mutateAsync(
-      { productID: itemID },
-      {
-        onError: (error) => {
-          console.error(error)
-          animate(animationRef, "failure", error.message)
-        },
-        onSuccess: async () => {
-          animate(animationRef, "success")
-          await trpcUtils.user.invalidate()
-          setTimeout(() => router.push("/buy"), 1800)
-        },
-      },
-    )
-  }
+  const displayedItems = allItemsRequest.data?.filter((item) =>
+    item.name.toLowerCase().includes(filterString.toLowerCase()),
+  )
 
   return (
-    <CenteredPage className="gap-4">
-      <p>
-        <b>Items:</b> {filterString}
-      </p>
+    <RegularPage width="narrow">
+      <PageHeader title="Kaufen" subtitle={`Produkte mit „${filterString}“`} />
+      {displayedItems?.length === 0 && (
+        <EmptyState icon={Package} title="Keine Produkte gefunden">
+          <Link href="/buy" className="link">
+            Alle Produkte anzeigen
+          </Link>
+        </EmptyState>
+      )}
       {displayedItems?.map((item) => (
-        <BuyItemCardBig key={item.id} item={item} buyAction={buyAction} />
+        <BuyItemCard
+          key={item.id}
+          item={item}
+          userBalance={userData?.balance}
+          buyAction={async (_id, quantity) => {
+            await buyItem(item, quantity)
+            await router.push("/buy")
+          }}
+          buyDepositAction={(_id, quantity) => buyDeposit(item, quantity)}
+        />
       ))}
-      <ActionResponsePopup ref={animationRef} />
-    </CenteredPage>
+    </RegularPage>
   )
 }
 

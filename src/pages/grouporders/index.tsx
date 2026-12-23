@@ -1,20 +1,22 @@
+import { unknownUserName } from "~/helper/generalFunctions"
 import { type NextPage } from "next"
 import { useSession } from "next-auth/react"
-import Link from "next/link"
-import { History, Lock, Plus, ShoppingCart } from "lucide-react"
-import { useRef, useState } from "react"
+import { Lock, Plus, ShoppingCart, UtensilsCrossed } from "lucide-react"
+import { useState } from "react"
 import GroupOrderDetailView from "~/components/FormElements/GroupOrderDetailView"
-import ActionResponsePopup, {
-  animate,
-  type AnimationHandle,
-} from "~/components/General/ActionResponsePopup"
 import BuyItemCard from "~/components/General/BuyItemCard"
 import { ConfirmationModal } from "~/components/General/ConfirmationModal"
-import { UserAvatar } from "~/components/General/UserAvatar"
-
-import CenteredPage from "~/components/Layout/CenteredPage"
+import EmptyState from "~/components/General/EmptyState"
+import { toast } from "~/components/General/Toast"
 import Modal from "~/components/Layout/Modal"
-import { localStringOptions } from "~/helper/globalTypes"
+import PageHeader from "~/components/Layout/PageHeader"
+import RegularPage from "~/components/Layout/RegularPage"
+import {
+  GroupOrderCard,
+  GroupOrderEntries,
+  groupOrderTabs,
+} from "~/components/PageComponents/GroupOrderCard"
+import { undoAll } from "~/helper/undo"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 
@@ -33,7 +35,6 @@ const GroupOrders: NextPage = () => {
   const setShopperRequest = api.groupOrders.setShopper.useMutation()
   const setFilterCategoryRequest = api.groupOrders.setFilterCategory.useMutation()
   const sessionUser = useSession().data?.user
-  const animationRef = useRef<AnimationHandle>(null)
 
   const [openBuyModal, setOpenBuyModal] = useState(false)
   const [selectedGroupOrder, setSetselectedGroupOrder] = useState<string>()
@@ -51,10 +52,7 @@ const GroupOrders: NextPage = () => {
   }))
 
   // categories of all items that can be ordered - to filter the items of a group order
-  const categories = [
-    ...(groupOrderProcurementItems.data ?? []),
-    ...(groupOrderItems.data ?? []),
-  ]
+  const categories = [...(groupOrderProcurementItems.data ?? []), ...(groupOrderItems.data ?? [])]
     .flatMap((item) => item.categories)
     .filter((cat, index, all) => all.findIndex((other) => other.id === cat.id) === index)
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -64,30 +62,30 @@ const GroupOrders: NextPage = () => {
   const matchesFilter = (item: { categories: { id: Tid }[] }) =>
     !filterCategoryId || item.categories.some((cat) => cat.id === filterCategoryId)
 
+  const refresh = () =>
+    Promise.all([trpcUtils.groupOrders.invalidate(), trpcUtils.user.invalidate()])
+
+  /** failed requests are already reported (see utils/api.ts) */
+  const runAndRefresh = async (request: Promise<unknown>, message?: string) => {
+    try {
+      await request
+      if (message) toast.success(message)
+    } catch {}
+    await refresh()
+  }
+
   const closeOrderAction = async () => {
     if (closeOrderId) {
-      await stopOrderRequest.mutateAsync({ groupId: closeOrderId })
-      trpcUtils.groupOrders.invalidate()
+      await runAndRefresh(
+        stopOrderRequest.mutateAsync({ groupId: closeOrderId }),
+        "Bestellungen gestoppt",
+      )
     }
-    setCloseOrderId(undefined)
   }
 
   const joinGroupOrder = (groupOrderID: string) => {
     setSetselectedGroupOrder(groupOrderID)
     setOpenBuyModal(true)
-  }
-  const rescindProcurement = async (procurementWishId: Tid) => {
-    await undoProcureGroupOrderItemRequest.mutateAsync({ procurementWishId })
-    await trpcUtils.transaction.invalidate()
-    await trpcUtils.groupOrders.invalidate()
-    await trpcUtils.user.invalidate()
-  }
-  const setShopper = async (groupId: Tid, goShopping: boolean) => {
-    await setShopperRequest.mutateAsync(
-      { groupId, goShopping },
-      { onError: (error) => animate(animationRef, "failure", error.message) },
-    )
-    await trpcUtils.groupOrders.invalidate()
   }
   const setFilterCategory = async (groupId: Tid, categoryId: Tid | null) => {
     // Controlled selects need the new value before the asynchronous save finishes.
@@ -102,8 +100,8 @@ const GroupOrders: NextPage = () => {
         ),
       )
       await trpcUtils.groupOrders.invalidate()
-    } catch (error) {
-      animate(animationRef, "failure", error instanceof Error ? error.message : String(error))
+    } catch {
+      // already reported (see utils/api.ts)
     } finally {
       setPendingFilterCategories((pending) => {
         const remaining = { ...pending }
@@ -112,255 +110,249 @@ const GroupOrders: NextPage = () => {
       })
     }
   }
-  const rescindBuy = async (transactionId: Tid) => {
-    await undoBuyGroupOrderItemRequest.mutateAsync({ transactionId })
-    await trpcUtils.groupOrders.invalidate()
-  }
-
-  const buyItemInGroupOrder = async (
-    groupId: string,
-    itemID: string,
+  const addToGroupOrder = async (
+    item: { id: Tid; name: string },
     type: "procurement" | "order",
-    quantity = 1,
+    quantity: number,
   ) => {
+    const groupId = selectedGroupOrder!
+    const { groupOrders: client } = trpcUtils.client
+    let undo: () => Promise<unknown>
     if (type === "order") {
-      await buyItemRequest.mutateAsync(
-        { groupId, item: itemID, quantity },
-        {
-          onError: (error) => {
-            console.error(error)
-            animate(animationRef, "failure", error.message)
-          },
-          onSuccess: () => {
-            animate(animationRef, "success")
-          },
-        },
-      )
-    } else if (type === "procurement") {
-      await procureItemRequest.mutateAsync(
-        { groupId, items: [itemID], quantity },
-        {
-          onError: (error) => {
-            console.error(error)
-            animate(animationRef, "failure", error.message)
-          },
-          onSuccess: () => {
-            animate(animationRef, "success")
-          },
-        },
-      )
+      const ids = await buyItemRequest.mutateAsync({ groupId, item: item.id, quantity })
+      undo = () =>
+        undoAll(ids, (transactionId) => client.undoBuyGroupOrderItem.mutate({ transactionId }))
+    } else {
+      const wishes = await procureItemRequest.mutateAsync({ groupId, items: [item.id], quantity })
+      undo = () =>
+        undoAll(wishes, ({ id }) =>
+          client.undoProcureGroupOrderItem.mutate({ procurementWishId: id }),
+        )
     }
     setOpenBuyModal(false)
-    await trpcUtils.groupOrders.invalidate()
+    toast.success(`${quantity > 1 ? `${quantity}x ` : ""}${item.name} bestellt`, {
+      undo: async () => {
+        try {
+          await undo()
+        } finally {
+          await refresh()
+        }
+      },
+    })
+    await refresh()
   }
 
+  const isLoading = groupOrderRequest.isLoading || groupOrdersInProgress.isLoading
+  const isEmpty = groupOrderRequest.data?.length === 0 && groupOrdersInProgress.data?.length === 0
+
+  const cancelButton = (label: string, onClick: () => void) => (
+    <button
+      type="button"
+      className="btn btn-outline btn-sm border-base-content/25 ml-auto"
+      onClick={onClick}
+      aria-label={`${label} stornieren`}
+    >
+      Stornieren
+    </button>
+  )
+
+  const procurementItems = groupOrderProcurementItems.data?.filter(matchesFilter)
+  const singleItems = groupOrderItems.data?.filter(matchesFilter)
+
   return (
-    <>
-      <CenteredPage>
-        <div className="container">
-          {groupOrders?.map((groupOrder) => (
-            <div key={groupOrder.id} className="card mx-auto mb-5 max-w-5xl border border-base-300 dither bg-linear-to-br from-base-100 to-base-200 p-3 shadow-sm">
-              <div className="flex flex-col justify-start gap-1 p-1">
-                <div className="flex flex-col items-start justify-between md:flex-row md:items-end">
-                  <div>
-                    <div className="flex flex-row flex-wrap items-center gap-2">
-                      <h1 className="text-2xl font-bold">{groupOrder.name}</h1>
-                      {sessionUser?.is_admin || groupOrder.shopperId === sessionUser?.id ? (
-                        <select
-                          // looks like the other small outline buttons
-                          className="select select-xs w-auto border-current bg-transparent font-semibold text-base-content/70 [&::picker(select)]:bg-base-100"
-                          value={groupOrder.filterCategoryId ?? ""}
-                          disabled={pendingFilterCategories[groupOrder.id] !== undefined}
-                          onChange={(e) =>
-                            setFilterCategory(groupOrder.id, e.target.value || null)
-                          }
-                        >
-                          <option value="">Alle Kategorien</option>
-                          {categories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        groupOrder.filterCategoryId && (
-                          <span className="btn btn-outline btn-xs pointer-events-none text-base-content/70">
-                            {categories.find((cat) => cat.id === groupOrder.filterCategoryId)?.name}
-                          </span>
-                        )
-                      )}
-                    </div>
-                    <div className="mt-1 mb-3 flex flex-row items-center gap-2 text-sm text-base-content/70">
-                      <span>
-                        Einkauf:{" "}
-                        <span className="font-semibold">
-                          {groupOrder.shopper?.name ?? "noch offen"}
-                        </span>
-                      </span>
-                      {groupOrder.shopperId === sessionUser?.id ? (
-                        <button
-                          className="btn btn-outline btn-xs"
-                          onClick={() => setShopper(groupOrder.id, false)}
-                        >
-                          austragen
-                        </button>
-                      ) : (
-                        <button
-                          className="btn btn-outline btn-xs"
-                          onClick={() => setShopper(groupOrder.id, true)}
-                        >
-                          <ShoppingCart className="h-3 w-3" />
-                          {groupOrder.shopperId ? "Ich gehe stattdessen" : "Ich gehe einkaufen"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <p className="text-md font-bold">
-                    {groupOrder.ordersCloseAt.toLocaleString("de", localStringOptions)}
-                  </p>
-                </div>
+    <RegularPage width="medium">
+      <PageHeader title="Gruppen-Kauf" tabs={groupOrderTabs} />
 
-                <div className="flex flex-row flex-wrap gap-2">
-                  {[...groupOrder.orders, ...groupOrder.procurementWishes].map((o) => (
-                    <UserItem key={o.id} orderId={o.id} userName={o.user.name} />
-                  ))}
-                </div>
+      {isLoading && <div className="skeleton h-72" role="status" aria-label="Wird geladen" />}
 
-                {groupOrder.procurementWishes.length > 0 && (
-                  <>
-                    <div className="divider text-sm text-base-content/60">Gruppen-Artikel</div>
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th>Name</th>
-                          <th>Artikel</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {groupOrder.procurementWishes.map((pc) => {
-                          return (
-                            <tr key={`${pc.id}`}>
-                              <td>
-                                <p className="font-semibold">{pc.user.name}</p>
-                              </td>
-                              <td>
-                                {pc.items.map((item) => item.name).join(", ")}
-                                {pc.userId === sessionUser?.id && (
-                                  <button
-                                    className="btn btn-outline btn-xs ml-3"
-                                    onClick={() => rescindProcurement(pc.id)}
-                                  >
-                                    stornieren
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </>
-                )}
+      {isEmpty && (
+        <EmptyState icon={UtensilsCrossed} title="Gerade ist kein Gruppen-Kauf offen">
+          Sobald einer angelegt wird, kannst du hier mitbestellen.
+        </EmptyState>
+      )}
 
-                {groupOrder.orders.length > 0 && (
-                  <>
-                    <div className="divider text-sm text-base-content/60">Einzel-Artikel</div>
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th>Name</th>
-                          <th>Artikel</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {groupOrder.orders.map((o) => {
-                          return (
-                            <tr key={`${o.id}`}>
-                              <td>
-                                <p className="font-semibold">{o.user.name}</p>
-                              </td>
-                              <td>
-                                {o.items.map((item) => item.item.name).join(", ")}
-                                {o.userId === sessionUser?.id && o.type === 4 && (
-                                  <button
-                                    className="btn btn-outline btn-xs ml-3"
-                                    onClick={() => rescindBuy(o.id)}
-                                  >
-                                    stornieren
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </>
-                )}
+      {groupOrders?.map((groupOrder) => {
+        const isShopper = groupOrder.shopperId === sessionUser?.id
+        const hasOrdered = [...groupOrder.orders, ...groupOrder.procurementWishes].some(
+          (order) => order.userId === sessionUser?.id,
+        )
+        const isEmptyOrder =
+          groupOrder.orders.length === 0 && groupOrder.procurementWishes.length === 0
 
-                <div className="flex flex-row justify-between items-center">
-                  <button
-                    className="btn btn-primary btn-sm mt-7"
-                    onClick={() => joinGroupOrder(groupOrder.id)}
+        return (
+          <GroupOrderCard
+            key={groupOrder.id}
+            name={groupOrder.name}
+            date={groupOrder.ordersCloseAt}
+            dateLabel="Bestellen bis"
+            status={{ label: "Offen", className: "badge-success" }}
+            shopper={
+              groupOrder.shopper ? (groupOrder.shopper.name ?? unknownUserName) : "Noch niemand"
+            }
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              {sessionUser?.is_admin || isShopper ? (
+                <label className="select select-sm w-full sm:w-64">
+                  <span className="label">Auswahl</span>
+                  <select
+                    value={groupOrder.filterCategoryId ?? ""}
+                    disabled={pendingFilterCategories[groupOrder.id] !== undefined}
+                    onChange={(e) => void setFilterCategory(groupOrder.id, e.target.value || null)}
                   >
-                    <Plus className="h-4 w-4" />
-                    {groupOrder.orders.some((order) => order.userId === sessionUser?.id) ||
-                      groupOrder.procurementWishes.some((wish) => wish.userId === sessionUser?.id)
-                      ? "Bestellung erweitern"
-                      : "Bestellung beitreten"}
-                  </button>
-                  {new Date() > groupOrder.ordersCloseAt && (
-                    <button
-                      className="btn btn-warning btn-sm mt-7"
-                      onClick={() => {
-                        setCloseOrderId(groupOrder.id)
-                      }}
-                    >
-                      <Lock className="h-4 w-4" />
-                      Bestellung schließen
-                    </button>
-                  )}
-                </div>
-              </div>
+                    <option value="">Alle Kategorien</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                groupOrder.filterCategoryId && (
+                  <p className="text-sm">
+                    Auswahl:{" "}
+                    <span className="font-semibold text-white">
+                      {categories.find((cat) => cat.id === groupOrder.filterCategoryId)?.name}
+                    </span>
+                  </p>
+                )
+              )}
+              <button
+                type="button"
+                className="btn btn-outline btn-sm border-base-content/25"
+                disabled={setShopperRequest.isPending}
+                onClick={() =>
+                  void runAndRefresh(
+                    setShopperRequest.mutateAsync({
+                      groupId: groupOrder.id,
+                      goShopping: !isShopper,
+                    }),
+                  )
+                }
+              >
+                <ShoppingCart className="h-4 w-4" />
+                {isShopper
+                  ? "Doch nicht einkaufen"
+                  : groupOrder.shopperId
+                    ? "Ich gehe stattdessen"
+                    : "Ich gehe einkaufen"}
+              </button>
             </div>
-          ))}
-        </div>
 
-        <div className="container">
-          {groupOrdersInProgress.data?.map((group) => (
-            <GroupOrderDetailView key={group.id} group={group} />
-          ))}
-        </div>
-
-        <div className="mx-auto mt-2 flex w-full max-w-5xl justify-center">
-          <Link href="/grouporders/history" role="button" className="btn btn-ghost">
-            <History className="h-4 w-4" />
-            History
-          </Link>
-        </div>
-      </CenteredPage>
-
-      <Modal setOpen={setOpenBuyModal} open={openBuyModal} className="w-11/12! max-w-5xl! pt-11">
-        <div className="flex flex-row flex-wrap justify-center gap-4">
-          {groupOrderProcurementItems.data?.filter(matchesFilter).map((item) => (
-            <BuyItemCard
-              key={item.id}
-              item={item}
-              buttonName="Wünschen"
-              buyAction={async (_itemID, quantity) => {
-                await buyItemInGroupOrder(selectedGroupOrder!, item.id, "procurement", quantity)
-              }}
+            <GroupOrderEntries
+              title="Gruppen-Artikel"
+              entries={groupOrder.procurementWishes.map((wish) => {
+                const items = wish.items.map((item) => item.name).join(", ")
+                return {
+                  id: wish.id,
+                  userName: wish.user.name ?? unknownUserName,
+                  items,
+                  aside:
+                    wish.userId === sessionUser?.id &&
+                    cancelButton(
+                      items,
+                      () =>
+                        void runAndRefresh(
+                          undoProcureGroupOrderItemRequest.mutateAsync({
+                            procurementWishId: wish.id,
+                          }),
+                          `${items} storniert`,
+                        ),
+                    ),
+                }
+              })}
             />
-          ))}
-          {groupOrderItems.data?.filter(matchesFilter).map((item) => (
-            <BuyItemCard
-              key={item.id}
-              item={item}
-              buyAction={async (_itemID, quantity) => {
-                await buyItemInGroupOrder(selectedGroupOrder!, item.id, "order", quantity)
-              }}
+            <GroupOrderEntries
+              title="Einzel-Artikel"
+              entries={groupOrder.orders.map((order) => {
+                const items = order.items.map((item) => item.item.name).join(", ")
+                return {
+                  id: order.id,
+                  userName: order.user.name ?? unknownUserName,
+                  items,
+                  aside:
+                    order.userId === sessionUser?.id &&
+                    order.type === 4 &&
+                    cancelButton(
+                      items,
+                      () =>
+                        void runAndRefresh(
+                          undoBuyGroupOrderItemRequest.mutateAsync({ transactionId: order.id }),
+                          `${items} storniert`,
+                        ),
+                    ),
+                }
+              })}
             />
-          ))}
+            {isEmptyOrder && <p>Noch hat niemand bestellt. Mach den Anfang!</p>}
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => joinGroupOrder(groupOrder.id)}
+              >
+                <Plus className="h-4 w-4" />
+                {hasOrdered ? "Mehr bestellen" : "Mitbestellen"}
+              </button>
+              {new Date() > groupOrder.ordersCloseAt && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-warning"
+                  onClick={() => setCloseOrderId(groupOrder.id)}
+                >
+                  <Lock className="h-4 w-4" />
+                  Bestellungen stoppen
+                </button>
+              )}
+            </div>
+          </GroupOrderCard>
+        )
+      })}
+
+      {groupOrdersInProgress.data?.map((group) => (
+        <GroupOrderDetailView key={group.id} group={group} />
+      ))}
+
+      <Modal
+        setOpen={setOpenBuyModal}
+        open={openBuyModal}
+        title="Was möchtest du bestellen?"
+        className="sm:max-w-4xl!"
+      >
+        <div className="space-y-6">
+          {!!procurementItems?.length && (
+            <section>
+              <h3 className="font-semibold text-white">Gruppen-Artikel</h3>
+              <p className="mb-3 text-sm">Den Preis erfährst du nach dem Einkauf.</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {procurementItems.map((item) => (
+                  <BuyItemCard
+                    key={item.id}
+                    item={item}
+                    mode="order"
+                    buyAction={(_id, quantity) => addToGroupOrder(item, "procurement", quantity)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+          {!!singleItems?.length && (
+            <section>
+              <h3 className="font-semibold text-white">Einzel-Artikel</h3>
+              <p className="mb-3 text-sm">Fester Preis, abgebucht wird erst bei der Abrechnung.</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {singleItems.map((item) => (
+                  <BuyItemCard
+                    key={item.id}
+                    item={item}
+                    mode="order"
+                    buyAction={(_id, quantity) => addToGroupOrder(item, "order", quantity)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </Modal>
 
@@ -368,21 +360,16 @@ const GroupOrders: NextPage = () => {
         open={!!closeOrderId}
         proceed={closeOrderAction}
         close={() => setCloseOrderId(undefined)}
+        title="Bestellungen stoppen?"
+        proceedText="Stoppen"
+        proceedButtonClass="btn-warning"
       >
-        <p className="py-4">
-          Ich kaufe jetzt ein - Bestellung für <span className="font-bold">ALLE</span> stoppen!
+        <p>
+          Danach kann <strong className="text-white">niemand</strong> mehr mitbestellen. Mach das
+          erst, wenn du jetzt einkaufst.
         </p>
       </ConfirmationModal>
-      <ActionResponsePopup ref={animationRef} />
-    </>
-  )
-}
-
-const UserItem = (props: { orderId: string; userName: string | null }) => {
-  return (
-    <div key={props.orderId} className="tooltip tooltip-top" data-tip={props.userName}>
-      <UserAvatar name={props.userName} tone="neutral" />
-    </div>
+    </RegularPage>
   )
 }
 

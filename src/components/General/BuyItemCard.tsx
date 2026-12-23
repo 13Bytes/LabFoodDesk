@@ -1,232 +1,206 @@
-import type { Category, Item } from "~/generated/prisma/client"
-import { BottleWine } from "lucide-react"
+import { BottleWine, Minus, Plus, Zap } from "lucide-react"
 import { useState } from "react"
+import type { Category, Item } from "~/generated/prisma/client"
 import { calculateAdditionalItemPricing } from "~/helper/dataProcessing"
+import { formatEuro } from "~/helper/generalFunctions"
 import { ConfirmationModal } from "./ConfirmationModal"
 
+type BuyAction = (itemID: string, quantity: number) => Promise<unknown>
+
 interface Props {
-  item: (Item & {
-    categories: Category[]
-  }) | { categories: Category[], id: string, name: string },
-  buyAction: (itemID: string, quantity?: number) => Promise<void>,
-  buyDepositAction?: (itemID: string, quantity?: number) => Promise<void>,
-  buttonName?: string
+  item: (Item & { categories: Category[] }) | { categories: Category[]; id: string; name: string }
+  /** has to report the result on its own */
+  buyAction: BuyAction
+  buyDepositAction?: BuyAction
+  /** "buy" books right away, "order" adds the item to a group order */
+  mode?: "buy" | "order"
   userBalance?: number
 }
 
-const BuyItemCard = ({ item, buyAction, buyDepositAction, buttonName, userBalance }: Props) => {
-  const [showConfirmModal, setShowConfirmModal] = useState(false)
-  const [isProcessing, setIsProcessing] = useState(false)
+const texts = {
+  buy: { direct: "Direktkauf", choose: "Kaufen", confirm: "Jetzt kaufen" },
+  order: { direct: "Direkt hinzufügen", choose: "Menge", confirm: "Hinzufügen" },
+}
+
+const BuyItemCard = ({ item, buyAction, buyDepositAction, mode = "buy", userBalance }: Props) => {
+  const [dialog, setDialog] = useState<"item" | "deposit">("item")
+  const [dialogOpen, setDialogOpen] = useState(false)
   const [quantity, setQuantity] = useState(1)
-  const [buyDeposit, setBuyDeposit] = useState(false)
+  const [isProcessing, setIsProcessing] = useState(false)
 
-  const itemWithPrice = 'price' in item
-  const additionalPricing = itemWithPrice ? calculateAdditionalItemPricing(item, item.categories) : 0
-  const totalPrice = itemWithPrice ? item.price + additionalPricing : NaN
+  const itemWithPrice = "price" in item
+  const fees = itemWithPrice ? calculateAdditionalItemPricing(item, item.categories) : 0
+  const price = itemWithPrice ? item.price + fees : undefined
   const deposit = itemWithPrice ? item.deposit : 0
-  const unitPrice = buyDeposit ? deposit : totalPrice
+  const isDeposit = dialog === "deposit"
+  const unitPrice = isDeposit ? deposit : price
+  const text = texts[mode]
 
-  const handleBuyClick = () => {
-    setQuantity(1) // Reset quantity when opening modal
-    setBuyDeposit(false)
-    setShowConfirmModal(true)
-  }
-
-  const handleBuyDepositClick = () => {
-    setQuantity(1)
-    setBuyDeposit(true)
-    setShowConfirmModal(true)
-  }
-
-  const handleConfirmBuy = async () => {
+  const run = async (action: BuyAction | undefined, amount: number) => {
     setIsProcessing(true)
-    setShowConfirmModal(false)
     try {
-      if (buyDeposit) {
-        await buyDepositAction?.(item.id, quantity)
-      } else {
-        await buyAction(item.id, quantity)
-      }
+      await action?.(item.id, amount)
+    } catch {
+      // already reported (see utils/api.ts)
     } finally {
       setIsProcessing(false)
     }
   }
 
-  const handleQuantityChange = (delta: number) => {
-    setQuantity(prev => Math.max(1, prev + delta))
+  const openDialog = (type: typeof dialog) => {
+    setQuantity(1)
+    setDialog(type)
+    setDialogOpen(true)
   }
 
-  const handleQuantityInput = (value: string) => {
-    const num = parseInt(value)
-    if (!isNaN(num) && num >= 1) {
-      setQuantity(num)
-    } else if (value === '') {
-      setQuantity(1)
-    }
-  }
+  const depositButton = (className: string) =>
+    buyDepositAction &&
+    deposit > 0 && (
+      <button
+        type="button"
+        className={`btn btn-ghost btn-sm px-2 font-normal ${className}`}
+        onClick={() => openDialog("deposit")}
+        disabled={isProcessing}
+        aria-label={`Nur Pfand für ${item.name} kaufen (${formatEuro(deposit)})`}
+      >
+        <BottleWine className="h-4 w-4" aria-hidden="true" />
+        Pfand
+      </button>
+    )
+
+  const total = unitPrice === undefined ? undefined : unitPrice * quantity
+  const balanceAfter =
+    total === undefined || userBalance === undefined ? undefined : userBalance - total
 
   return (
-    <>
-      <div className="card h-full dither bg-linear-to-br from-base-100 to-base-200 shadow-md hover:shadow-lg transition-all duration-200 border border-base-300 hover:border-primary/30" key={item.id}>
-        <div className="card-body p-4">
-          {/* Header with title and categories */}
-          <div className="flex flex-1 flex-col gap-3">
-            <div className="flex flex-col space-y-2">
-              <h2 className="card-title text-lg font-semibold leading-tight">
-                {item.name}
-              </h2>
-
-              {/* Categories */}
-              {item.categories.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {item.categories.map((cat) => (
-                    <div key={cat.id} className="badge badge-outline badge-sm">
-                      {cat.name}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-auto flex min-h-8 flex-wrap items-center gap-x-1 gap-y-2 pointer-coarse:min-h-11">
-              {itemWithPrice &&
-                <>
-                  <span className="text-xl font-bold text-primary">{totalPrice.toFixed(2)}€</span>
-                  {additionalPricing > 0 && (
-                    <span className="text-sm text-base-content/60">
-                      ({item.price}€ + {additionalPricing.toFixed(2)}€)
-                    </span>
-                  )}
-                  {buyDepositAction && deposit > 0 && (
-                    <span
-                      className="tooltip ml-auto self-center"
-                      data-tip={`Nur Pfand kaufen (${deposit.toFixed(2)}€)`}
-                    >
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs gap-1.5 px-2 font-normal text-base-content/70 hover:text-base-content pointer-coarse:min-h-11"
-                        onClick={handleBuyDepositClick}
-                        disabled={isProcessing}
-                        aria-label={`Nur Pfand für ${item.name} kaufen (${deposit.toFixed(2)} €)`}
-                      >
-                        <span className="inline-flex shrink-0 items-center gap-1.5" aria-hidden="true">
-                          <BottleWine className="h-5 w-4" strokeWidth={1.75} />
-                        </span>
-                        <span className="translate-y-px">Pfand</span>
-                      </button>
-                    </span>
-                  )}
-                </>
-              }
-              {!itemWithPrice &&
-                <span className="text-sm text-base-content/60">Preis nach Bestellung</span>
-              }
-            </div>
+    <article className="panel flex flex-col gap-3 p-3 sm:p-4">
+      <div className="flex flex-1 items-start justify-between gap-3 sm:flex-col sm:justify-start sm:gap-2">
+        <div className="min-w-0">
+          <h2 className="leading-tight font-semibold wrap-anywhere text-white sm:text-lg">
+            {item.name}
+          </h2>
+          <p className="text-base-content/80 mt-1 text-xs">
+            {item.categories.map((category) => category.name).join(", ")}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-end justify-between sm:mt-auto sm:w-full sm:pt-2">
+          <div className="text-right sm:text-left">
+            {price !== undefined ? (
+              <>
+                <p className="text-primary text-lg leading-tight font-bold whitespace-nowrap tabular-nums sm:text-xl">
+                  {formatEuro(price)}
+                </p>
+                {fees > 0 && (
+                  <p className="text-base-content/80 mt-0.5 text-xs">
+                    inkl. {formatEuro(fees)} Aufpreis
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-base-content/80 text-sm">Preis nach Einkauf</p>
+            )}
           </div>
-
-          {/* Action button */}
-          <div className="card-actions mt-4">
-            <button
-              className="btn btn-primary btn-sm w-full font-medium"
-              onClick={handleBuyClick}
-              disabled={isProcessing}
-            >
-              {isProcessing ? (
-                <span className="loading loading-spinner loading-sm"></span>
-              ) : (
-                buttonName ?? "Kaufen"
-              )}
-            </button>
-          </div>
+          {/* next to the price on wide cards, next to the other buttons on phones */}
+          {depositButton("hidden sm:inline-flex")}
         </div>
       </div>
 
-      <ConfirmationModal
-        open={showConfirmModal}
-        close={() => setShowConfirmModal(false)}
-        proceed={handleConfirmBuy}
-        title={buyDeposit ? "Pfand-Kauf bestätigen" : "Kauf bestätigen"}
-        cancelText="Abbrechen"
-        proceedText={buyDeposit ? "Pfand kaufen" : "Jetzt kaufen"}
-        proceedButtonClass="btn btn-primary"
-        className="z-1000"
-      >
-        <div className="space-y-3">
-          <p className="text-base">
-            Möchtest du {buyDeposit && "den Pfand für "}<span className="font-semibold">{item.name}</span> wirklich kaufen?
-          </p>
-
-          {/* Quantity Selector */}
-          <div className="bg-base-200 rounded-lg p-3">
-            <div className="flex justify-between items-center">
-              <span className="text-base-content/70">Menge:</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-circle btn-outline"
-                  onClick={() => handleQuantityChange(-1)}
-                  disabled={quantity <= 1}
-                >
-                  −
-                </button>
-                <input
-                  type="number"
-                  min="1"
-                  value={quantity}
-                  onChange={(e) => handleQuantityInput(e.target.value)}
-                  className="input input-sm w-20 text-center"
-                />
-                <button
-                  type="button"
-                  className="btn btn-sm btn-circle btn-outline"
-                  onClick={() => handleQuantityChange(1)}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {itemWithPrice && (
-            <>
-              <div className="bg-base-200 rounded-lg p-3">
-                <div className="flex justify-between items-center">
-                  <span className="text-base-content/70">{buyDeposit ? "Pfand pro Stück:" : "Preis pro Stück:"}</span>
-                  <span className="text-lg font-bold text-primary">{unitPrice.toFixed(2)}€</span>
-                </div>
-                {!buyDeposit && additionalPricing > 0 && (
-                  <div className="text-xs text-base-content/60 mt-1 text-right">
-                    (Grundpreis: {item.price}€ + Gebühren: {additionalPricing.toFixed(2)}€)
-                  </div>
-                )}
-                {quantity > 1 && (
-                  <div className="flex justify-between items-center mt-2 pt-2 border-t border-base-300">
-                    <span className="text-base-content/70">Gesamtpreis:</span>
-                    <span className="text-xl font-bold text-primary">{(unitPrice * quantity).toFixed(2)}€</span>
-                  </div>
-                )}
-              </div>
-              {userBalance !== undefined && (
-                <div className="bg-base-200 rounded-lg p-3">
-                  <div className="flex justify-between items-center">
-                    <span className="text-base-content/70">Dein Guthaben:</span>
-                    <span className="text-lg font-bold">{userBalance.toFixed(2)}€</span>
-                  </div>
-                  <div className="flex justify-between items-center mt-2 pt-2 border-t border-base-300">
-                    <span className="text-base-content/70">Nach Kauf:</span>
-                    <span className={`text-lg font-bold ${userBalance - (unitPrice * quantity) < 0 ? 'text-error' : 'text-success'}`}>
-                      {(userBalance - (unitPrice * quantity)).toFixed(2)}€
-                    </span>
-                  </div>
-                </div>
-              )}
-            </>
+      <div className="flex flex-wrap gap-2">
+        {depositButton("sm:hidden")}
+        <button
+          type="button"
+          className="btn btn-outline btn-sm border-base-content/25 flex-1 font-medium"
+          onClick={() => openDialog("item")}
+          disabled={isProcessing}
+          aria-label={`${item.name}: ${text.choose}, Menge wählen`}
+        >
+          {text.choose}
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm flex-[1.4] gap-1.5 px-2 font-semibold whitespace-nowrap"
+          onClick={() => void run(buyAction, 1)}
+          disabled={isProcessing}
+          aria-label={`${text.direct}: 1x ${item.name}`}
+        >
+          {isProcessing ? (
+            <span className="loading loading-xs loading-spinner" />
+          ) : (
+            <Zap className="h-4 w-4 fill-current" aria-hidden="true" />
           )}
+          {text.direct}
+        </button>
+      </div>
+
+      <ConfirmationModal
+        open={dialogOpen}
+        close={() => setDialogOpen(false)}
+        proceed={() => run(isDeposit ? buyDepositAction : buyAction, quantity)}
+        title={isDeposit ? `Pfand für ${item.name}` : item.name}
+        proceedText={isDeposit ? "Pfand kaufen" : text.confirm}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor={`quantity-${item.id}`}>Menge</label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="btn btn-square btn-outline border-base-content/25"
+              onClick={() => setQuantity(quantity - 1)}
+              disabled={quantity <= 1}
+              aria-label="Weniger"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <input
+              id={`quantity-${item.id}`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              value={quantity}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+              className="input w-16 text-center text-lg font-semibold"
+            />
+            <button
+              type="button"
+              className="btn btn-square btn-outline border-base-content/25"
+              onClick={() => setQuantity(quantity + 1)}
+              aria-label="Mehr"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
         </div>
+
+        {total !== undefined && unitPrice !== undefined ? (
+          <dl className="border-base-content/10 *:odd:text-base-content/80 mt-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-t pt-4 tabular-nums *:even:text-right">
+            <dt>Preis pro Stück</dt>
+            <dd>{formatEuro(unitPrice)}</dd>
+            {!isDeposit && fees > 0 && (
+              <>
+                <dt>davon Aufpreis</dt>
+                <dd>{formatEuro(fees)}</dd>
+              </>
+            )}
+            <dt>Gesamt</dt>
+            <dd className="text-primary text-lg font-bold">{formatEuro(total)}</dd>
+            {balanceAfter !== undefined && (
+              <>
+                <dt>Guthaben danach</dt>
+                <dd className={`font-semibold ${balanceAfter < 0 ? "text-error" : ""}`}>
+                  {formatEuro(balanceAfter)}
+                </dd>
+              </>
+            )}
+          </dl>
+        ) : (
+          <p className="border-base-content/10 text-base-content/80 mt-4 border-t pt-4 text-sm">
+            Der Preis steht erst nach dem Einkauf fest und wird dann abgerechnet.
+          </p>
+        )}
       </ConfirmationModal>
-    </>
+    </article>
   )
 }
 
 export default BuyItemCard
-

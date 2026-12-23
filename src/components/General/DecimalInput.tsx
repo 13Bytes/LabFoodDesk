@@ -12,9 +12,12 @@ export const parseDecimal = (text: string | number) => {
 
 const toText = (value: number | undefined) =>
   // at most 4 decimals, e.g. for calculated values like 5.900000000000001
-  value === undefined || Number.isNaN(value) ? "" : String(+value.toFixed(4))
+  value === undefined || Number.isNaN(value) ? "" : String(+value.toFixed(4)).replace(".", ",")
 
-type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange" | "min" | "max"> & {
+type Props = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  "type" | "value" | "onChange" | "min" | "max"
+> & {
   value: number | undefined
   /** NaN if the field is empty */
   onChange: (value: number) => void

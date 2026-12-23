@@ -1,30 +1,26 @@
-import type { HTMLProps } from "react"
+import { formatEuro } from "~/helper/generalFunctions"
 
 type Props = {
-  balance?: number,
+  balance?: number
   allowOverdraw?: boolean
 }
-export const Balance = (props: Props) => {
-  if (props.balance === undefined) {
-    return <div className="skeleton h-5 w-9"></div>
-  } else {
-    let color: HTMLProps<HTMLElement>["className"] = ""
-    if (props.allowOverdraw) {
-      if (props.balance > 0) {
-        color = "text-gray-300"
-      } else if (props.balance < -150) {
-        color = "text-amber-700"
-      } else if (props.balance < 0) {
-        color = "text-blue-grey-600"
-      }
-    }
-    else {
-      if (props.balance > 0) {
-        color = "text-green-600"
-      } else if (props.balance < 0) {
-        color = "text-red-700"
-      }
-    }
-    return <span className={`font-bold ${color}`}>{props.balance.toFixed(2)}€</span>
+
+export const Balance = ({ balance, allowOverdraw }: Props) => {
+  if (balance === undefined) {
+    return <span className="skeleton inline-block h-5 w-14 align-middle" />
   }
+  let color = ""
+  if (allowOverdraw) {
+    // may be negative, so only point out big debts
+    if (balance < -150) color = "text-warning"
+  } else if (balance > 0) {
+    color = "text-success"
+  } else if (balance < 0) {
+    color = "text-error"
+  }
+  return (
+    <span className={`font-bold whitespace-nowrap tabular-nums ${color}`}>
+      {formatEuro(balance)}
+    </span>
+  )
 }

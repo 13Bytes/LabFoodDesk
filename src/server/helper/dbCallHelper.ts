@@ -17,7 +17,7 @@ export const checkAccountBacking = (user: User, requiredBacking: number) => {
   if (user.balance < requiredBacking && !user.allowOverdraw) {
     throw new TRPCError({
       code: "CONFLICT",
-      message: "Your account hasn't enough credit",
+      message: "Dein Guthaben reicht dafür nicht aus.",
     })
   }
 }

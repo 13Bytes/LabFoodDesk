@@ -124,7 +124,7 @@ const enforceUserIsAdmin = t.middleware(({ ctx, next }) => {
     throw new TRPCError({ code: "UNAUTHORIZED" });
   }
   if (!ctx.session.user.is_admin) {
-    throw new TRPCError({ code: "UNAUTHORIZED", message: "User is not an admin" });
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Das dürfen nur Admins." });
   }
   return next({
     ctx: {

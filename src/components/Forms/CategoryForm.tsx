@@ -4,6 +4,7 @@ import type { SubmitHandler } from "react-hook-form"
 import { Controller, useForm } from "react-hook-form"
 import { z } from "zod"
 import DecimalInput from "~/components/General/DecimalInput"
+import Field from "~/components/General/Field"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 
@@ -57,10 +58,14 @@ const CategoryForm = (props: Props) => {
   }, [reset, formValues])
 
   const onSubmit: SubmitHandler<AddCategoryInput> = async (data) => {
-    if (!!props.id) {
-      await updateRequest.mutateAsync({ id: props.id, ...data })
-    } else {
-      await createRequest.mutateAsync(data)
+    try {
+      if (props.id) {
+        await updateRequest.mutateAsync({ id: props.id, ...data })
+      } else {
+        await createRequest.mutateAsync(data)
+      }
+    } catch {
+      return // already reported (see utils/api.ts)
     }
     await trpcUtils.category.invalidate()
     reset()
@@ -69,56 +74,38 @@ const CategoryForm = (props: Props) => {
 
   return (
     <>
-      <h3 className="text-lg font-bold">Neue Kategorie</h3>
-      <div className="py-4">
+      <h2 className="mb-4 pr-10 text-lg font-bold text-white">
+        {props.id ? "Kategorie bearbeiten" : "Neue Kategorie"}
+      </h2>
+      <div>
         <form onSubmit={addItemSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Name</span>
-            </label>
+          <Field label="Name" error={errors.name?.message}>
             <input
               type="text"
-              {...addItemRegister("name")}  
-              className="input-primary input w-full max-w-md"
+              {...addItemRegister("name")}
+              className="input w-full"
               placeholder="Name"
             />
-            {errors.name && <p>{errors.name.message}</p>}
-          </div>
+          </Field>
 
-          <div className="divider"></div>
-          <div>
-            <p className="font-semibold">Aufpreis (wenn vorhanden)</p>
-          </div>
+          <h3 className="border-base-content/10 border-t pt-4 font-semibold text-white">
+            Aufpreis (optional)
+          </h3>
 
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Beschreibung für Aufpreis</span>
-            </label>
-            <input
-              type="text"
-              {...addItemRegister("markupDescription")}
-              className="input-primary input w-full max-w-md"
-            />
-            {errors.markupDescription && <p>{errors.markupDescription.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Aufpreis Relativ (%)</span>
-            </label>
+          <Field label="Beschreibung" error={errors.markupDescription?.message}>
+            <input type="text" {...addItemRegister("markupDescription")} className="input w-full" />
+          </Field>
+          <Field label="Prozentual (%)" error={errors.markupPercentage?.message}>
             <input
               type="number"
               step={1}
               min={0}
               max={300}
               {...addItemRegister("markupPercentage", { valueAsNumber: true })}
-              className="input-primary input w-full max-w-md"
+              className="input w-full"
             />
-            {errors.markupPercentage && <p>{errors.markupPercentage.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Aufpreis Absolut (€)</span>
-            </label>
+          </Field>
+          <Field label="Fester Betrag (€)" error={errors.markupFixed?.message}>
             <Controller
               control={control}
               name="markupFixed"
@@ -129,22 +116,15 @@ const CategoryForm = (props: Props) => {
                   min={0}
                   onChange={field.onChange}
                   onBlur={field.onBlur}
-                  className="input-primary input w-full max-w-md"
+                  className="input w-full"
                 />
               )}
             />
-            {errors.markupFixed && <p>{errors.markupFixed.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Verrechnungkonto für Aufpreis</span>
-            </label>
-            <select
-              className="select-bordered select"
-              {...addItemRegister("markupDestination")}
-              >
+          </Field>
+          <Field label="Verrechnungskonto" error={errors.markupDestination?.message}>
+            <select className="select w-full" {...addItemRegister("markupDestination")}>
               <option key="disbld" value="">
-                Auswählen:
+                Auswählen
               </option>
               {clearingAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
@@ -152,21 +132,19 @@ const CategoryForm = (props: Props) => {
                 </option>
               ))}
             </select>
-            {errors.markupDestination && <p>{errors.markupDestination.message}</p>}
-          </div>
+          </Field>
 
-          <label className="label cursor-pointer">
-            <span className="label-text">Kategorie standardmäßig anzeigen</span>
+          <label className="flex w-fit cursor-pointer items-center gap-3 py-1">
             <input
               type="checkbox"
               className="checkbox"
               {...addItemRegister("defaultUnfoldedDisplay")}
             />
-            {errors.markupFixed && <p>{errors.markupFixed.message}</p>}
+            Unter „Kaufen“ standardmäßig anzeigen
           </label>
 
-          <button className="btn-primary btn-block btn mt-1" type="submit">
-            {!!props.id ? "Aktualisieren" : "Anlegen"}
+          <button className="btn btn-primary btn-block" type="submit">
+            {!!props.id ? "Speichern" : "Anlegen"}
           </button>
         </form>
       </div>

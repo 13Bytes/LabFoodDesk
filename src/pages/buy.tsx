@@ -1,12 +1,11 @@
 import { type NextPage } from "next"
-import { useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useMemo, useState, useSyncExternalStore } from "react"
 import { ArrowUpDown, Check, Package, Search, X } from "lucide-react"
-import ActionResponsePopup, {
-  type AnimationHandle,
-  animate,
-} from "~/components/General/ActionResponsePopup"
 import BuyItemCard from "~/components/General/BuyItemCard"
+import EmptyState from "~/components/General/EmptyState"
+import PageHeader from "~/components/Layout/PageHeader"
 import RegularPage from "~/components/Layout/RegularPage"
+import { useBuyItem } from "~/helper/useBuyItem"
 import { api } from "~/utils/api"
 
 type SortMode = "recent" | "alphabetic" | "mostBought"
@@ -66,8 +65,7 @@ const BuyPage: NextPage = () => {
   const allItemsRequest = api.item.getBuyable.useQuery()
   const allCategoriesRequest = api.category.getAll.useQuery()
   const userDataRequest = api.user.getMe.useQuery()
-  const trpcUtils = api.useUtils()
-  const animationRef = useRef<AnimationHandle>(null)
+  const { buyItem, buyDeposit } = useBuyItem()
   const [searchString, setSearchString] = useState("")
   const sortMode = useSyncExternalStore(subscribeToSortMode, getStoredSortMode, () => "recent")
   // category filter is remembered per user (in this browser)
@@ -94,44 +92,9 @@ const BuyPage: NextPage = () => {
     window.dispatchEvent(new Event(SORT_MODE_STORAGE_EVENT))
   }
 
-  const apiBuyOneItemMultiple = api.item.buyItem.useMutation()
-  const apiBuyDeposit = api.item.buyDeposit.useMutation()
-
   const handleSortModeChange = (newSortMode: SortMode) => {
     window.localStorage.setItem(SORT_MODE_STORAGE_KEY, newSortMode)
     window.dispatchEvent(new Event(SORT_MODE_STORAGE_EVENT))
-  }
-
-  const buyAction = async (itemID: string, quantity: number = 1): Promise<void> => {
-    try {
-      await apiBuyOneItemMultiple.mutateAsync({ productID: itemID, quantity })
-
-      const message = quantity === 1
-        ? "Erfolgreich gekauft!"
-        : `${quantity}x erfolgreich gekauft!`
-      animate(animationRef, "success", message)
-      await trpcUtils.user.invalidate()
-      await trpcUtils.item.getBuyable.invalidate()
-    } catch (error: any) {
-      console.error(error)
-      animate(animationRef, "failure", error.message)
-      throw error
-    }
-  }
-
-  const buyDepositAction = async (itemID: string, quantity: number = 1): Promise<void> => {
-    try {
-      await apiBuyDeposit.mutateAsync({ productID: itemID, quantity })
-      const message = quantity === 1
-        ? "Pfand erfolgreich gekauft!"
-        : `${quantity}x Pfand erfolgreich gekauft!`
-      animate(animationRef, "success", message)
-      await trpcUtils.user.invalidate()
-    } catch (error: any) {
-      console.error(error)
-      animate(animationRef, "failure", error.message)
-      throw error
-    }
   }
 
   const allRelevantCategories = allCategoriesRequest.data?.filter((category) => {
@@ -162,14 +125,12 @@ const BuyPage: NextPage = () => {
 
       if (sortMode === "alphabetic") {
         return nameComparison
-      }
-      else if (sortMode === "mostBought") {
+      } else if (sortMode === "mostBought") {
         if (a.userOrderCount !== b.userOrderCount) {
           return b.userOrderCount - a.userOrderCount
         }
         return nameComparison
-      }
-      else {
+      } else {
         const aLastBoughtAt = a.userLastBoughtAt?.getTime() ?? 0
         const bLastBoughtAt = b.userLastBoughtAt?.getTime() ?? 0
         if (aLastBoughtAt !== bLastBoughtAt) {
@@ -179,176 +140,129 @@ const BuyPage: NextPage = () => {
       }
     })
 
-  const selectedCategoriesCount = Object.values(displayCategories).filter(Boolean).length
-  const allCategoriesSelected = selectedCategoriesCount === allRelevantCategories?.length
-  const noCategoriesSelected = selectedCategoriesCount === 0
+  const shownCategories = allRelevantCategories?.filter((category) => category.is_active) ?? []
+  const allCategoriesSelected = shownCategories.every((category) => displayCategories[category.id])
 
-  const handleSelectAllCategories = () => {
-    const newState: { [index: string]: boolean } = {}
-    allRelevantCategories?.forEach((category) => {
-      newState[category.id] = true
-    })
-    setCategoryOverrides(newState)
-  }
+  const toggleAllCategories = () =>
+    setCategoryOverrides(
+      Object.fromEntries(
+        (allRelevantCategories ?? []).map((category) => [category.id, !allCategoriesSelected]),
+      ),
+    )
 
-  const handleClearAllCategories = () => {
-    const newState: { [index: string]: boolean } = {}
-    allRelevantCategories?.forEach((category) => {
-      newState[category.id] = false
-    })
-    setCategoryOverrides(newState)
-  }
-
-  const clearSearch = () => {
-    setSearchString("")
-  }
+  const gridClasses =
+    "grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
 
   return (
     <RegularPage>
-      <div className="flex flex-col space-y-6">
-        {/* Search and Filter Section */}
-        <div className="card border border-base-300 bg-base-200 shadow-sm">
-          <div className="card-body gap-4 p-4">
-            {/* Search and Sorting */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <label className="input w-full sm:flex-1">
-                <Search className="h-4 w-4 shrink-0 text-base-content/50" />
-                <input
-                  type="text"
-                  className="grow"
-                  placeholder="Nach Produkten suchen..."
-                  aria-label="Produktsuche"
-                  value={searchString}
-                  onChange={(e) => setSearchString(e.target.value)}
-                />
-                {searchString && (
-                  <button
-                    type="button"
-                    onClick={clearSearch}
-                    className="btn btn-ghost btn-circle btn-xs"
-                    aria-label="Suche leeren"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </label>
+      <PageHeader title="Kaufen" />
 
-              <label className="select w-full sm:w-56">
-                <ArrowUpDown className="h-4 w-4 shrink-0 text-base-content/50" />
-                <select
-                  aria-label="Sortierung"
-                  value={sortMode}
-                  onChange={(e) => handleSortModeChange(e.target.value as SortMode)}
-                >
-                  <option value="recent">Zuletzt gekauft</option>
-                  <option value="alphabetic">Alphabetisch</option>
-                  <option value="mostBought">AI (activity indicator)</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="border-t border-base-300" />
-
-            {/* Category Filters */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-sm font-medium">Kategorien</span>
-                  <span className="text-xs text-base-content/60">
-                    {displayedItems ? (
-                      <>
-                        {displayedItems.length} Produkt{displayedItems.length !== 1 ? "e" : ""}
-                      </>
-                    ) : (
-                      "Lade..."
-                    )}
-                  </span>
-                </div>
-
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={handleSelectAllCategories}
-                    className="btn btn-ghost btn-xs"
-                    disabled={allCategoriesSelected}
-                  >
-                    Alle
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleClearAllCategories}
-                    className="btn btn-ghost btn-xs"
-                    disabled={noCategoriesSelected}
-                  >
-                    Keine
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {allRelevantCategories?.filter(i => i.is_active).map((category) => {
-                  const isSelected = displayCategories[category.id] === true
-                  const itemCount = category.items.filter(item => !item.for_grouporders && item.is_active).length
-
-                  return (
-                    <button
-                      type="button"
-                      key={category.id}
-                      aria-pressed={isSelected}
-                      className={`btn btn-sm rounded-full font-normal transition-colors ${isSelected
-                        ? "btn-primary"
-                        : "btn-outline border-base-300"
-                        }`}
-                      onClick={() => {
-                        const id = category.id
-                        setCategoryOverrides((dc) => ({ ...dc, [id]: !displayCategories[id] }))
-                      }}
-                    >
-                      {isSelected && <Check className="h-3.5 w-3.5" />}
-                      <span>{category.name}</span>
-                      <span className="text-xs opacity-60">{itemCount}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
+      <section aria-label="Suche und Filter" className="space-y-3">
+        <div className="flex gap-2">
+          <label className="input min-w-0 flex-1">
+            <Search className="text-base-content/70 h-4 w-4 shrink-0" />
+            <input
+              type="text"
+              className="min-w-0 grow"
+              placeholder="Produkt suchen"
+              aria-label="Produkt suchen"
+              value={searchString}
+              onChange={(e) => setSearchString(e.target.value)}
+            />
+            {searchString && (
+              <button
+                type="button"
+                onClick={() => setSearchString("")}
+                className="cursor-pointer p-1"
+                aria-label="Suche leeren"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </label>
+          <label className="select w-40 shrink-0 sm:w-60">
+            <ArrowUpDown className="text-base-content/70 hidden h-4 w-4 shrink-0 sm:block" />
+            <select
+              aria-label="Sortierung"
+              value={sortMode}
+              onChange={(e) => handleSortModeChange(e.target.value as SortMode)}
+            >
+              <option value="recent">Zuletzt gekauft</option>
+              <option value="alphabetic">Alphabetisch</option>
+              <option value="mostBought">AI (activity indicator)</option>
+            </select>
+          </label>
         </div>
 
-        {/* Items Grid */}
-        <div className="space-y-4">
-          {/* No Results Message */}
-          {displayedItems?.length === 0 && (
-            <div className="text-center py-12">
-              <div className="text-base-content/50 space-y-2">
-                <Package className="h-16 w-16 mx-auto opacity-30" />
-                <p className="text-lg">Keine Produkte gefunden</p>
-                <p className="text-sm">
-                  {searchString
-                    ? `Versuche einen anderen Suchbegriff als "${searchString}"`
-                    : "Wähle mindestens eine Kategorie aus"}
-                </p>
-              </div>
-            </div>
+        {/* one scrollable line on phones, so the products stay in view */}
+        <div className="-mx-4 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 py-1 sm:mx-0 sm:flex-wrap sm:px-0">
+          {shownCategories.length > 1 && (
+            <button
+              type="button"
+              onClick={toggleAllCategories}
+              className="btn btn-ghost btn-sm shrink-0 rounded-full"
+            >
+              {allCategoriesSelected ? "Keine" : "Alle"}
+            </button>
           )}
+          {shownCategories.map((category) => {
+            const isSelected = displayCategories[category.id] === true
+            const itemCount = category.items.filter(
+              (item) => !item.for_grouporders && item.is_active,
+            ).length
 
-          {/* Items Grid */}
-          {displayedItems && displayedItems.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
-              {displayedItems.map((item) => (
-                <BuyItemCard
-                  key={item.id}
-                  item={item}
-                  buyAction={buyAction}
-                  buyDepositAction={buyDepositAction}
-                  userBalance={userDataRequest.data?.balance}
-                />
-              ))}
-            </div>
-          )}
+            return (
+              <button
+                type="button"
+                key={category.id}
+                aria-pressed={isSelected}
+                className={`btn btn-sm shrink-0 rounded-full font-medium ${
+                  isSelected
+                    ? "border-primary/60 bg-primary/20 text-white"
+                    : "btn-outline border-base-content/25"
+                }`}
+                onClick={() =>
+                  setCategoryOverrides((current) => ({ ...current, [category.id]: !isSelected }))
+                }
+              >
+                {isSelected && <Check className="h-3.5 w-3.5" />}
+                {category.name}
+                <span className="text-xs tabular-nums opacity-80">{itemCount}</span>
+              </button>
+            )
+          })}
         </div>
-      </div>
-      <ActionResponsePopup ref={animationRef} />
+      </section>
+
+      {allItemsRequest.isLoading && (
+        <div className={gridClasses} role="status" aria-label="Produkte werden geladen">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div key={index} className="skeleton h-28 sm:h-40" />
+          ))}
+        </div>
+      )}
+
+      {displayedItems?.length === 0 && (
+        <EmptyState icon={Package} title="Keine Produkte gefunden">
+          {searchString
+            ? `Es gibt nichts Passendes zu „${searchString}“ in den gewählten Kategorien.`
+            : "Wähle oben mindestens eine Kategorie aus."}
+        </EmptyState>
+      )}
+
+      {displayedItems && displayedItems.length > 0 && (
+        <div className={gridClasses}>
+          {displayedItems.map((item) => (
+            <BuyItemCard
+              key={item.id}
+              item={item}
+              buyAction={(_id, quantity) => buyItem(item, quantity)}
+              buyDepositAction={(_id, quantity) => buyDeposit(item, quantity)}
+              userBalance={userDataRequest.data?.balance}
+            />
+          ))}
+        </div>
+      )}
     </RegularPage>
   )
 }

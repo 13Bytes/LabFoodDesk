@@ -4,6 +4,7 @@ import { z } from "zod"
 import { weekdays } from "~/helper/globalTypes"
 import { api } from "~/utils/api"
 import { zodResolver } from "@hookform/resolvers/zod"
+import Field from "~/components/General/Field"
 import { type Tid } from "~/helper/zodTypes"
 import { useEffect, useMemo, useState } from "react"
 import { ConfirmationModal } from "~/components/General/ConfirmationModal"
@@ -50,11 +51,7 @@ const AddGrouporderTemplateForm = (props: Props) => {
 
   type AddGrouporderFormInput = z.infer<typeof formSchema>
 
-  const {
-    register,
-    handleSubmit,
-    reset,
-  } = useForm<AddGrouporderFormInput>({
+  const { register, handleSubmit, reset } = useForm<AddGrouporderFormInput>({
     resolver: zodResolver(formSchema),
   })
 
@@ -71,7 +68,13 @@ const AddGrouporderTemplateForm = (props: Props) => {
               defaultCategoryId: currentGroupOrderTemplate.data.defaultCategoryId ?? "",
             }
           : {}
-        : { name: "", weekday: undefined, ordersCloseAt: undefined, ordersStartsAt: 72, defaultCategoryId: "" },
+        : {
+            name: "",
+            weekday: undefined,
+            ordersCloseAt: undefined,
+            ordersStartsAt: 72,
+            defaultCategoryId: "",
+          },
     [currentGroupOrderTemplate.data, props.id],
   )
 
@@ -91,10 +94,14 @@ const AddGrouporderTemplateForm = (props: Props) => {
       ...data,
       defaultCategoryId: data.defaultCategoryId || null,
     }
-    if (!!props.id) {
-      await updateGrouporderTemplate.mutateAsync({ id: props.id, ...dataToSend})
-    } else {
-      await createGrouporderTemplate.mutateAsync(dataToSend)
+    try {
+      if (props.id) {
+        await updateGrouporderTemplate.mutateAsync({ id: props.id, ...dataToSend })
+      } else {
+        await createGrouporderTemplate.mutateAsync(dataToSend)
+      }
+    } catch {
+      return // already reported (see utils/api.ts)
     }
     props.finishAction()
     await trpcUtils.groupOrders.invalidate()
@@ -110,26 +117,22 @@ const AddGrouporderTemplateForm = (props: Props) => {
 
   return (
     <>
-      <h3 className="text-lg font-bold">Wiederholung</h3>
-      <div className="py-4">
+      <h2 className="mb-4 pr-10 text-lg font-bold text-white">
+        {props.id ? "Wiederholung bearbeiten" : "Neue Wiederholung"}
+      </h2>
+      <div>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Name</span>
-            </label>
+          <Field label="Name">
             <input
               type="text"
               {...register("name", { required: true })}
-              className="input input-bordered input-primary w-full max-w-md"
+              className="input w-full"
               placeholder="Name"
             />
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Wochentag</span>
-            </label>
+          </Field>
+          <Field label="Wochentag">
             <select
-              className="select select-bordered select-primary w-full max-w-md"
+              className="select w-full"
               {...register("weekday", { required: true, valueAsNumber: true })}
             >
               {/* show monday first - value stays the JS weekday (0: sunday) */}
@@ -139,35 +142,23 @@ const AddGrouporderTemplateForm = (props: Props) => {
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Deadline für Bestellung</span>
-            </label>
+          </Field>
+          <Field label="Deadline für Bestellung">
             <input
               type="time"
               {...register("ordersCloseAt", { required: true })}
-              className="input input-bordered input-primary w-full max-w-md"
+              className="input w-full"
             />
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Anlegen ... Stunden vor Deadline</span>
-            </label>
+          </Field>
+          <Field label="Anlegen ... Stunden vor Deadline">
             <input
               type="number"
               {...register("ordersStartsAt", { required: true, valueAsNumber: true })}
-              className="input input-bordered input-primary w-full max-w-md"
+              className="input w-full"
             />
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Standard-Kategorie</span>
-            </label>
-            <select
-              className="select select-bordered select-primary w-full max-w-md"
-              {...register("defaultCategoryId")}
-            >
+          </Field>
+          <Field label="Standard-Kategorie">
+            <select className="select w-full" {...register("defaultCategoryId")}>
               <option value="">Alle Kategorien</option>
               {categories.map((category) => (
                 <option key={category.id} value={category.id}>
@@ -175,19 +166,23 @@ const AddGrouporderTemplateForm = (props: Props) => {
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-sm text-base-content/60">
+            <p className="text-base-content/60 mt-1 text-sm">
               Wird bei neuen Gruppen-Käufen vorausgewählt und kann dort geändert werden.
             </p>
-          </div>
+          </Field>
 
           <div className="mt-1 flex flex-row gap-3">
             {!!props.id && (
-              <button className="btn btn-ghost hover:btn-error" type="button" onClick={() => setConfirmDelete(true)}>
+              <button
+                className="btn btn-ghost text-error"
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+              >
                 Löschen
               </button>
             )}
             <button className="btn btn-primary flex-1" type="submit">
-              {!!props.id ? "Aktualisieren" : "Anlegen"}
+              {!!props.id ? "Speichern" : "Anlegen"}
             </button>
           </div>
         </form>
@@ -198,9 +193,7 @@ const AddGrouporderTemplateForm = (props: Props) => {
         proceed={onDelete}
         title="Wiederholung löschen?"
         proceedText="Löschen"
-        proceedButtonClass="btn btn-error"
-        // opened from inside another modal - keep it on top
-        className="z-[1000]"
+        proceedButtonClass="btn-error"
       >
         <p>Es werden keine neuen Gruppen-Käufe mehr aus dieser Wiederholung angelegt.</p>
       </ConfirmationModal>

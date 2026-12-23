@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
-import { calculateFeesPerCategory } from "~/helper/dataProcessing"
+import { calculateFeesPerCategory, categoryFeesAsMarkups } from "~/helper/dataProcessing"
 import { id } from "~/helper/zodTypes"
 
 import {
@@ -10,14 +10,17 @@ import {
 } from "~/server/api/trpc"
 import { prisma } from "~/server/db"
 import { checkAccountBacking, getReservedAmount } from "~/server/helper/dbCallHelper"
+import { getSales } from "~/server/helper/sales"
 import {
   averageOverWindow,
   daysAgo,
   daysPerMonth,
   daysPerWeek,
-  isDepositTransaction,
-  rankByCountPerWeek,
+  itemCuriosities,
+  summarizeItems,
+  sumPerMonth,
   sumSince,
+  timeHabits,
 } from "~/server/helper/statistics"
 
 export const sendMoneyProcurementSchema = z.object({
@@ -165,40 +168,38 @@ export const transactionRouter = createTRPCRouter({
     }),
 
   // anonymous summaries only - no data per person
+  // visible to everyone: no names, user ids, revenue or exact times
+  getLabStats: protectedProcedure.query(async ({ ctx }) => {
+    const now = new Date()
+    const [{ soldItems }, itemsOnSale, settledGroupOrders] = await Promise.all([
+      getSales(ctx.prisma),
+      ctx.prisma.item.findMany({
+        where: { is_active: true, for_grouporders: false },
+        select: { canonicalItemId: true },
+      }),
+      ctx.prisma.groupOrder.count({ where: { status: 6 } }),
+    ])
+    const soldSince = (days: number) =>
+      soldItems.filter((item) => item.createdAt >= daysAgo(now, days)).length
+    return {
+      itemsSold: soldItems.length,
+      itemsSoldLast7Days: soldSince(7),
+      itemsSoldLast30Days: soldSince(30),
+      settledGroupOrders,
+      items: summarizeItems(soldItems, now).map(({ revenue: _revenue, ...item }) => item),
+      habits: timeHabits(soldItems),
+      curiosities: itemCuriosities(
+        soldItems,
+        new Set(itemsOnSale.map((item) => item.canonicalItemId)),
+        now,
+      ),
+    }
+  }),
+
   getAdminStats: adminProcedure.query(async ({ ctx }) => {
     const now = new Date()
-    // reserved group-order buys (type 4) only count once they are booked as type 0
-    const buyTransactions = await ctx.prisma.transaction.findMany({
-      where: { type: 0, canceled: false },
-      select: {
-        userId: true,
-        totalAmount: true,
-        createdAt: true,
-        note: true,
-        groupOrderId: true,
-        items: { select: { canonicalItemId: true, item: { select: { name: true } } } },
-        procurementItems: { select: { item: { select: { name: true } } } },
-      },
-      orderBy: { createdAt: "asc" },
-    })
-    const sales = buyTransactions.filter((transaction) => !isDepositTransaction(transaction))
+    const { buys, sales, deposits, soldItems } = await getSales(ctx.prisma)
     const thirtyDaysAgo = daysAgo(now, 30)
-
-    const soldItems = sales.flatMap((transaction) => [
-      ...transaction.items.map((mapping) => ({
-        key: mapping.canonicalItemId,
-        name: mapping.item.name,
-        createdAt: transaction.createdAt,
-        groupOrder: transaction.groupOrderId !== null,
-      })),
-      ...transaction.procurementItems.map((billing) => ({
-        // procurement items are versioned on update, so they are grouped by name
-        key: `procurement:${billing.item.name}`,
-        name: billing.item.name,
-        createdAt: transaction.createdAt,
-        groupOrder: true,
-      })),
-    ])
 
     const [credit, overdrawn] = await Promise.all([
       ctx.prisma.user.aggregate({ where: { balance: { gt: 0 } }, _sum: { balance: true } }),
@@ -214,25 +215,19 @@ export const transactionRouter = createTRPCRouter({
       salesLast30Days: sumSince(sales, thirtyDaysAgo),
       averageSalesPerWeek: averageOverWindow(sales, now, daysPerWeek),
       averageSalesPerMonth: averageOverWindow(sales, now, daysPerMonth),
-      depositLast30Days: sumSince(buyTransactions.filter(isDepositTransaction), thirtyDaysAgo),
+      depositLast30Days: sumSince(deposits, thirtyDaysAgo),
       activeUsersLast30Days: new Set(
-        buyTransactions
+        buys
           .filter((transaction) => transaction.createdAt >= thirtyDaysAgo)
           .map((transaction) => transaction.userId),
       ).size,
       totalCredit: credit._sum.balance ?? 0,
       totalOverdrawn: -(overdrawn._sum.balance ?? 0),
       overdrawnAccounts: overdrawn._count._all,
-      topShopItems: rankByCountPerWeek(
-        soldItems.filter((item) => !item.groupOrder),
-        5,
-        now,
-      ),
-      topGroupOrderItems: rankByCountPerWeek(
-        soldItems.filter((item) => item.groupOrder),
-        5,
-        now,
-      ),
+      salesOverall: sales.reduce((sum, sale) => sum + sale.totalAmount, 0),
+      itemsSold: soldItems.length,
+      salesPerMonth: sumPerMonth(sales, 12, now),
+      items: summarizeItems(soldItems, now),
     }
   }),
 
@@ -246,7 +241,7 @@ export const transactionRouter = createTRPCRouter({
       if (input.amount <= 0) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't send a negative amount",
+          message: "Der Betrag muss größer als 0 sein.",
         })
       }
 
@@ -287,19 +282,19 @@ export const transactionRouter = createTRPCRouter({
       if (new Set(sourceUserIds).size !== sourceUserIds.length) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't request money from the same user twice",
+          message: "Du kannst von einem Nutzer nur einmal gleichzeitig Geld einfordern.",
         })
       }
       if (sourceUserIds.includes(ctx.session.user.id)) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't request money from yourself",
+          message: "Du kannst kein Geld von dir selbst einfordern.",
         })
       }
       if (input.requests.some((request) => !(request.amount > 0))) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't request a negative amount - send money instead",
+          message: "Der Betrag muss größer als 0 sein. Zum Überweisen nutze „Senden“.",
         })
       }
       const moneySourceUsers = await ctx.prisma.user.findMany({
@@ -307,7 +302,7 @@ export const transactionRouter = createTRPCRouter({
         select: { id: true },
       })
       if (moneySourceUsers.length !== sourceUserIds.length) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "User not found" })
+        throw new TRPCError({ code: "NOT_FOUND", message: "Der Nutzer wurde nicht gefunden." })
       }
       const totalAmount = input.requests.reduce((sum, request) => sum + request.amount, 0)
 
@@ -368,12 +363,12 @@ export const transactionRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const transaction = await ctx.prisma.transaction.findUniqueOrThrow({
         where: { id: input.transactionId },
-        include: { items: { include: { item: true, categories: true } }, procurementItems: { include: { item: { include: { categories: true } } } } }
+        include: { categoryFees: true, items: { include: { item: true, categories: true } }, procurementItems: { include: { item: { include: { categories: true } } } } }
       })
       if (transaction.createdAt < new Date(Date.now() - 1000 * 60 * 15)) { // 15min - in ms
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Transaction is too old to be undone",
+          message: "Das geht nur innerhalb von 15 Minuten nach dem Kauf.",
         })
       }
 
@@ -382,13 +377,13 @@ export const transactionRouter = createTRPCRouter({
         if (transaction.userId !== ctx.session.user.id) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "You can only undo your own Transactions",
+            message: "Du kannst nur deine eigenen Käufe stornieren.",
           })
         }
         if (!!transaction.groupOrderId) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "You can't exit from group-orders after the fact",
+            message: "Käufe aus abgerechneten Gruppen-Käufen können nicht einzeln storniert werden.",
           })
         }
         await ctx.prisma.$transaction(async (tx) => {
@@ -400,7 +395,7 @@ export const transactionRouter = createTRPCRouter({
           if (undone.count === 0) {
             throw new TRPCError({
               code: "BAD_REQUEST",
-              message: "Transaction was already undone",
+              message: "Der Kauf wurde bereits storniert.",
             })
           }
           await tx.user.update({
@@ -415,7 +410,12 @@ export const transactionRouter = createTRPCRouter({
             })
           }
           for (const item of transaction.items) {
-            const fees = calculateFeesPerCategory(item.item.price, item.categories)
+            // buys from before the markups were stored only have the link to their categories
+            const markups =
+              transaction.categoryFees.length > 0
+                ? categoryFeesAsMarkups(transaction.categoryFees)
+                : item.categories
+            const fees = calculateFeesPerCategory(item.item.price, markups)
             for (const cat of fees.categories) {
               if (cat.clearingAccountId && cat.charges !== 0) {
                 await tx.clearingAccount.update({
@@ -431,7 +431,7 @@ export const transactionRouter = createTRPCRouter({
         // TODO!
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "This kind of transaction currently doesn't support undoing",
+          message: "Diese Art von Transaktion kann nicht storniert werden.",
         })
       }
     })

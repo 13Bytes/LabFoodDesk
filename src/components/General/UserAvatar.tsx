@@ -2,8 +2,8 @@ import { type HTMLAttributes } from "react"
 import { getUsernameLetters } from "~/helper/generalFunctions"
 
 const sizeClasses = {
-  sm: "h-10 w-10 text-lg",
-  md: "h-12 w-12 text-sm",
+  sm: "h-10 w-10 text-sm",
+  md: "h-12 w-12 text-base",
   lg: "h-16 w-16 text-2xl",
   xl: "h-20 w-20 text-3xl",
 }
@@ -11,7 +11,7 @@ const sizeClasses = {
 const toneClasses = {
   primary: "bg-primary text-primary-content",
   soft: "bg-primary/20 text-primary",
-  neutral: "bg-base-100 text-neutral-content",
+  neutral: "bg-base-content/15 text-white",
 }
 
 type UserAvatarProps = Omit<HTMLAttributes<HTMLDivElement>, "children"> & {

@@ -9,6 +9,8 @@ import { createTRPCNext } from "@trpc/next";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
 import superjson from "superjson";
 
+import { toast } from "~/components/General/Toast";
+
 import { type AppRouter } from "~/server/api/root";
 
 const getBaseUrl = () => {
@@ -22,6 +24,10 @@ export const api = createTRPCNext<AppRouter>({
   transformer: superjson,
   config() {
     return {
+      queryClientConfig: {
+        // every failed mutation gets reported - callers only have to handle the success
+        defaultOptions: { mutations: { onError: (error) => toast.error(error) } },
+      },
       /**
        * Links used to determine request flow from client to server.
        *
