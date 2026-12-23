@@ -22,7 +22,8 @@ export default function AccountHeader() {
         tabs={[
           { href: "/account", label: "Verlauf" },
           { href: "/account/statistik", label: "Statistik" },
-          { href: "/account/kontostaende", label: "Alle Kontostände" },
+          { href: "/account/lab", label: "Lab" },
+          { href: "/account/kontostaende", label: "Alle Guthaben" },
         ]}
       />
       <LowCreditWarning />

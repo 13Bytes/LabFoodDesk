@@ -10,14 +10,17 @@ import {
 } from "~/server/api/trpc"
 import { prisma } from "~/server/db"
 import { checkAccountBacking, getReservedAmount } from "~/server/helper/dbCallHelper"
+import { getSales } from "~/server/helper/sales"
 import {
   averageOverWindow,
   daysAgo,
   daysPerMonth,
   daysPerWeek,
-  isDepositTransaction,
-  rankByCountPerWeek,
+  itemCuriosities,
+  summarizeItems,
+  sumPerMonth,
   sumSince,
+  timeHabits,
 } from "~/server/helper/statistics"
 
 export const sendMoneyProcurementSchema = z.object({
@@ -165,40 +168,38 @@ export const transactionRouter = createTRPCRouter({
     }),
 
   // anonymous summaries only - no data per person
+  // visible to everyone: no names, user ids, revenue or exact times
+  getLabStats: protectedProcedure.query(async ({ ctx }) => {
+    const now = new Date()
+    const [{ soldItems }, itemsOnSale, settledGroupOrders] = await Promise.all([
+      getSales(ctx.prisma),
+      ctx.prisma.item.findMany({
+        where: { is_active: true, for_grouporders: false },
+        select: { canonicalItemId: true },
+      }),
+      ctx.prisma.groupOrder.count({ where: { status: 6 } }),
+    ])
+    const soldSince = (days: number) =>
+      soldItems.filter((item) => item.createdAt >= daysAgo(now, days)).length
+    return {
+      itemsSold: soldItems.length,
+      itemsSoldLast7Days: soldSince(7),
+      itemsSoldLast30Days: soldSince(30),
+      settledGroupOrders,
+      items: summarizeItems(soldItems, now).map(({ revenue: _revenue, ...item }) => item),
+      habits: timeHabits(soldItems),
+      curiosities: itemCuriosities(
+        soldItems,
+        new Set(itemsOnSale.map((item) => item.canonicalItemId)),
+        now,
+      ),
+    }
+  }),
+
   getAdminStats: adminProcedure.query(async ({ ctx }) => {
     const now = new Date()
-    // reserved group-order buys (type 4) only count once they are booked as type 0
-    const buyTransactions = await ctx.prisma.transaction.findMany({
-      where: { type: 0, canceled: false },
-      select: {
-        userId: true,
-        totalAmount: true,
-        createdAt: true,
-        note: true,
-        groupOrderId: true,
-        items: { select: { canonicalItemId: true, item: { select: { name: true } } } },
-        procurementItems: { select: { item: { select: { name: true } } } },
-      },
-      orderBy: { createdAt: "asc" },
-    })
-    const sales = buyTransactions.filter((transaction) => !isDepositTransaction(transaction))
+    const { buys, sales, deposits, soldItems } = await getSales(ctx.prisma)
     const thirtyDaysAgo = daysAgo(now, 30)
-
-    const soldItems = sales.flatMap((transaction) => [
-      ...transaction.items.map((mapping) => ({
-        key: mapping.canonicalItemId,
-        name: mapping.item.name,
-        createdAt: transaction.createdAt,
-        groupOrder: transaction.groupOrderId !== null,
-      })),
-      ...transaction.procurementItems.map((billing) => ({
-        // procurement items are versioned on update, so they are grouped by name
-        key: `procurement:${billing.item.name}`,
-        name: billing.item.name,
-        createdAt: transaction.createdAt,
-        groupOrder: true,
-      })),
-    ])
 
     const [credit, overdrawn] = await Promise.all([
       ctx.prisma.user.aggregate({ where: { balance: { gt: 0 } }, _sum: { balance: true } }),
@@ -214,25 +215,19 @@ export const transactionRouter = createTRPCRouter({
       salesLast30Days: sumSince(sales, thirtyDaysAgo),
       averageSalesPerWeek: averageOverWindow(sales, now, daysPerWeek),
       averageSalesPerMonth: averageOverWindow(sales, now, daysPerMonth),
-      depositLast30Days: sumSince(buyTransactions.filter(isDepositTransaction), thirtyDaysAgo),
+      depositLast30Days: sumSince(deposits, thirtyDaysAgo),
       activeUsersLast30Days: new Set(
-        buyTransactions
+        buys
           .filter((transaction) => transaction.createdAt >= thirtyDaysAgo)
           .map((transaction) => transaction.userId),
       ).size,
       totalCredit: credit._sum.balance ?? 0,
       totalOverdrawn: -(overdrawn._sum.balance ?? 0),
       overdrawnAccounts: overdrawn._count._all,
-      topShopItems: rankByCountPerWeek(
-        soldItems.filter((item) => !item.groupOrder),
-        5,
-        now,
-      ),
-      topGroupOrderItems: rankByCountPerWeek(
-        soldItems.filter((item) => item.groupOrder),
-        5,
-        now,
-      ),
+      salesOverall: sales.reduce((sum, sale) => sum + sale.totalAmount, 0),
+      itemsSold: soldItems.length,
+      salesPerMonth: sumPerMonth(sales, 12, now),
+      items: summarizeItems(soldItems, now),
     }
   }),
 

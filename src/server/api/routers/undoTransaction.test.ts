@@ -138,3 +138,24 @@ it("takes back the booked fees when a settled group order is reverted after its 
   await caller.revertClosed({ groupId: "group" })
   expect(await balances()).toEqual(before)
 })
+
+it("keeps the public statistics anonymous and leaves out undone buys", async () => {
+  const { buyItem } = await import("./items")
+  const { transactionRouter } = await import("./transactions")
+  const session = { user: { id: "shopper", is_admin: false }, expires: "" }
+  const caller = transactionRouter.createCaller({ session, prisma } as never)
+  const before = await caller.getLabStats()
+
+  await prisma.user.update({ where: { id: "shopper" }, data: { allowOverdraw: true } })
+  const [undone] = await buyItem(prisma, "mate", "shopper", undefined, 2)
+  await caller.undoTransaction({ transactionId: undone! })
+
+  const stats = await caller.getLabStats()
+  expect(stats.itemsSold).toBe(before.itemsSold + 1)
+  expect(stats.items.find((item) => item.key === "mate")).toMatchObject({
+    count: 1,
+    lastSoldDaysAgo: 0,
+  })
+  expect(JSON.stringify(stats)).not.toMatch(/shopper|user|revenue|amount|createdAt/i)
+  await expect(caller.getAdminStats()).rejects.toThrow()
+})
