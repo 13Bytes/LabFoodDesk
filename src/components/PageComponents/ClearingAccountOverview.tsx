@@ -1,18 +1,19 @@
-import { Plus, Wallet, TrendingUp, TrendingDown } from "lucide-react"
-import { useRef, useState } from "react"
+import { Wallet, TrendingUp, TrendingDown } from "lucide-react"
+import { useState } from "react"
 import Modal from "~/components/Layout/Modal"
 import AdminSectionCard from "~/components/Layout/AdminSectionCard"
+import EditButton from "~/components/General/EditButton"
 import { ConfirmationModal } from "~/components/General/ConfirmationModal"
-import { toggleElementInArray } from "~/helper/generalFunctions"
+import { deleteAll } from "~/helper/deleteAll"
+import { formatEuro, toggleElementInArray } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
+import { type StatCardProps } from "./StatsCard"
 import { api } from "~/utils/api"
 import ClearingAccountForm from "../Forms/ClearingAccountForm"
-import ActionResponsePopup, { type AnimationHandle, animate } from "../General/ActionResponsePopup"
 
 const ClearingAccountOverview = () => {
   const allItemsRequest = api.clearingAccount.getAll.useQuery()
   const deleteRequest = api.clearingAccount.delete.useMutation()
-  const animationRef = useRef<AnimationHandle>(null)
   const [openAddItemModal, setOpenAddItemModal] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
@@ -21,53 +22,47 @@ const ClearingAccountOverview = () => {
   const [checked, setChecked] = useState<Tid[]>([])
 
   const deleteSelected = async () => {
-    await Promise.all(
-      checked.map(async (id) => {
-        return deleteRequest.mutateAsync({ id })
-      }),
-    ).catch((e) => {
-      console.error(e)
-      animate(animationRef, "failure", e.message)
-    })
-    setChecked([])
+    const failed = await deleteAll(checked, (id) => deleteRequest.mutateAsync({ id }))
+    setChecked(failed)
     await trpcUtils.clearingAccount.invalidate()
-    animate(animationRef, "success")
   }
 
   // Calculate statistics
   const accountCount = allItemsRequest.data?.length ?? 0
   const totalBalance = allItemsRequest.data?.reduce((sum, account) => sum + account.balance, 0) ?? 0
-  const positiveBalance = allItemsRequest.data?.reduce(
-    (sum, account) => sum + (account.balance > 0 ? account.balance : 0), 
-    0
-  ) ?? 0
-  const negativeBalance = allItemsRequest.data?.reduce(
-    (sum, account) => sum + (account.balance < 0 ? account.balance : 0), 
-    0
-  ) ?? 0
+  const positiveBalance =
+    allItemsRequest.data?.reduce(
+      (sum, account) => sum + (account.balance > 0 ? account.balance : 0),
+      0,
+    ) ?? 0
+  const negativeBalance =
+    allItemsRequest.data?.reduce(
+      (sum, account) => sum + (account.balance < 0 ? account.balance : 0),
+      0,
+    ) ?? 0
 
-  const statistics = [
+  const statistics: StatCardProps[] = [
     {
       icon: Wallet,
       title: "Konten gesamt",
       value: accountCount,
       description: "Verrechnungskonten",
-      colorClass: "primary"
+      colorClass: "primary",
     },
     {
       icon: TrendingUp,
       title: "Guthaben",
-      value: `${positiveBalance.toFixed(2)}€`,
+      value: formatEuro(positiveBalance),
       description: "Positive Kontostände",
-      colorClass: "success"
+      colorClass: "success",
     },
     {
       icon: TrendingDown,
       title: "Schulden",
-      value: `${Math.abs(negativeBalance).toFixed(2)}€`,
+      value: formatEuro(Math.abs(negativeBalance)),
       description: "Negative Kontostände",
-      colorClass: "error"
-    }
+      colorClass: "error",
+    },
   ]
 
   const legendRow = (
@@ -77,6 +72,7 @@ const ClearingAccountOverview = () => {
           <input
             type="checkbox"
             className="checkbox checkbox-sm"
+            aria-label="Alle auswählen"
             checked={checked.length > 0 && checked.length === accountCount}
             onChange={() => {
               if (checked.length === accountCount) {
@@ -90,7 +86,7 @@ const ClearingAccountOverview = () => {
       </th>
       <th>Name</th>
       <th className="text-right">Kontostand</th>
-      <th className="text-right">Aktionen</th>
+      <th aria-label="Aktionen" />
     </tr>
   )
 
@@ -98,20 +94,10 @@ const ClearingAccountOverview = () => {
     <>
       <AdminSectionCard
         icon={Wallet}
-        title="Verrechnungskonten"
-        actionButton={{
-          label: "Verrechnungskonto",
-          shortLabel: "Neues Konto",
-          icon: Plus,
-          onClick: () => setOpenAddItemModal(true)
-        }}
+        title="Kontostände"
+        actionButton={{ label: "Neues Konto", onClick: () => setOpenAddItemModal(true) }}
         statistics={statistics}
-        bulkActions={checked.length > 0 ? {
-          selectedCount: checked.length,
-          itemLabel: "Konto",
-          itemLabelPlural: "Konten",
-          onDelete: () => setShowDeleteConfirm(true)
-        } : undefined}
+        bulkActions={{ selectedCount: checked.length, onDelete: () => setShowDeleteConfirm(true) }}
         isLoading={allItemsRequest.isLoading}
         isEmpty={accountCount === 0}
         emptyStateText="Keine Verrechnungskonten vorhanden"
@@ -119,22 +105,18 @@ const ClearingAccountOverview = () => {
       >
         {accountCount > 0 && (
           <>
-            <div className="overflow-x-auto rounded-lg border border-base-300">
-              <table className="table table-zebra">
-                <thead className="bg-base-200">
-                  {legendRow}
-                </thead>
+            <div className="rounded-field border-base-content/10 overflow-x-auto border">
+              <table className="max-sm:table-sm table">
+                <thead className="bg-base-200">{legendRow}</thead>
                 <tbody>
                   {allItemsRequest.data?.map((item) => (
-                    <tr
-                      key={item.id}
-                      className="hover:bg-base-200/50 transition-colors"
-                    >
+                    <tr key={item.id}>
                       <th>
                         <label>
                           <input
                             type="checkbox"
                             className="checkbox checkbox-sm"
+                            aria-label={`${item.name} auswählen`}
                             checked={checked.includes(item.id)}
                             onChange={() => setChecked((old) => toggleElementInArray(old, item.id))}
                           />
@@ -143,32 +125,32 @@ const ClearingAccountOverview = () => {
                       <td>
                         <div className="flex items-center space-x-3">
                           <div>
-                            <div className="font-bold">{item.name}</div>
+                            <div className="font-semibold text-white">{item.name}</div>
                           </div>
                         </div>
                       </td>
                       <td className="text-right">
-                        <div className={`font-bold text-lg ${
-                          item.balance > 0 
-                            ? 'text-success' 
-                            : item.balance < 0 
-                            ? 'text-error' 
-                            : 'text-base-content'
-                        }`}>
-                          {item.balance > 0 && '+'}
-                          {item.balance.toFixed(2)}€
+                        <div
+                          className={`text-lg font-bold ${
+                            item.balance > 0
+                              ? "text-success"
+                              : item.balance < 0
+                                ? "text-error"
+                                : "text-base-content"
+                          }`}
+                        >
+                          {item.balance > 0 && "+"}
+                          {formatEuro(item.balance)}
                         </div>
                       </td>
                       <td className="text-right">
-                        <button
-                          className="btn btn-ghost btn-sm hover:btn-primary"
+                        <EditButton
+                          name={item.name}
                           onClick={() => {
                             setDetailView(item.id)
                             setOpenAddItemModal(true)
                           }}
-                        >
-                          Details
-                        </button>
+                        />
                       </td>
                     </tr>
                   ))}
@@ -178,22 +160,12 @@ const ClearingAccountOverview = () => {
 
             {/* Total Balance Summary */}
             <div className="mt-4 flex justify-end">
-              <div className="stats shadow">
-                <div className="stat">
-                  <div className="stat-title">Gesamtsaldo</div>
-                  <div className={`stat-value text-2xl ${
-                    totalBalance > 0 
-                      ? 'text-success' 
-                      : totalBalance < 0 
-                      ? 'text-error' 
-                      : 'text-base-content'
-                  }`}>
-                    {totalBalance > 0 && '+'}
-                    {totalBalance.toFixed(2)}€
-                  </div>
-                  <div className="stat-desc">Über alle Konten</div>
-                </div>
-              </div>
+              <p>
+                Saldo über alle Konten:{" "}
+                <span className="text-lg font-bold text-white tabular-nums">
+                  {formatEuro(totalBalance)}
+                </span>
+              </p>
             </div>
           </>
         )}
@@ -216,21 +188,19 @@ const ClearingAccountOverview = () => {
       <ConfirmationModal
         open={showDeleteConfirm}
         close={() => setShowDeleteConfirm(false)}
-        proceed={() => {
-          deleteSelected()
-          setShowDeleteConfirm(false)
-        }}
+        proceed={deleteSelected}
+        title="Wirklich löschen?"
+        proceedText="Löschen"
+        proceedButtonClass="btn-error"
       >
-        <p className="py-4">
+        <p>
           Möchtest du wirklich {checked.length}{" "}
           {checked.length === 1 ? "Verrechnungskonto" : "Verrechnungskonten"} löschen?
         </p>
-        <p className="text-sm text-warning">
+        <p className="text-warning mt-2 text-sm">
           Diese Aktion kann nicht rückgängig gemacht werden.
         </p>
       </ConfirmationModal>
-
-      <ActionResponsePopup ref={animationRef} />
     </>
   )
 }

@@ -17,6 +17,8 @@ const MyApp: AppType<{ session: Session | null }> = ({
       <Layout>
         <Head>
           <title>LabEats</title>
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+          <meta name="theme-color" content="#191e24" />
           <link rel="icon" href="/favicon.ico" />
         </Head>
         <Component {...pageProps} />

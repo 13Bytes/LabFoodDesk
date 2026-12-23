@@ -6,53 +6,40 @@ type Props = {
   setOpen: (arg: boolean) => void
   open: boolean
 }
-const OrderSummaryModal = (props: Props) => {
-  const { order } = props
-  const procurementList = order.procurementWishes.map((o) => o.items.map((item) => item.name))
-  const orderList = order.orders
-    .filter((o) => !o.canceled)
-    .map((o) => o.items.map((items) => items.item.name))
 
-  const flatProcurementList = procurementList.reduce((acc, val) => acc.concat(val), [])
-  const flatOrderList = orderList.reduce((acc, val) => acc.concat(val), [])
-
-  const procurementOccurrences = flatProcurementList.reduce((acc: { [index: string]: number }, value) => {
-    acc[value] = (acc[value] || 0) + 1
-    return acc
-  }, {})
-  const orderOccurrences = flatOrderList.reduce((acc: { [index: string]: number }, value) => {
-    acc[value] = (acc[value] || 0) + 1
-    return acc
-  }, {})
-
-  const totalProcurementItems = Object.entries(procurementOccurrences).reduce((acc, val) => acc + val[1], 0)
-  const totalOrderItems = Object.entries(orderOccurrences).reduce((acc, val) => acc + val[1], 0)
-
+const ItemCounts = ({ title, names }: { title: string; names: string[] }) => {
+  if (names.length === 0) return null
+  const counts = new Map<string, number>()
+  names.forEach((name) => counts.set(name, (counts.get(name) ?? 0) + 1))
   return (
-    <Modal
-      open={props.open}
-      setOpen={props.setOpen}
-      closeFunctionCall={() => {
-        props.setOpen(false)
-      }}
-    >
-      <p className="my-2 text-lg font-bold">Angefragte Items</p>
-      {Object.entries(procurementOccurrences).map(([item, count]) => (
-        <p key={item}>
-          {item}: <span className="font-bold">{count}</span>
-        </p>
-      ))}
-      <p className="font-extralight">Insgesamt: {totalProcurementItems}</p>
-
-      <p className="mb-2 mt-7 text-lg font-bold">Gekaufte Items</p>
-      {Object.entries(orderOccurrences).map(([item, count]) => (
-        <p key={item}>
-          {item}: <span className="font-bold">{count}</span>
-        </p>
-      ))}
-      <p className="font-extralight">Insgesamt: {totalOrderItems}</p>
-    </Modal>
+    <section className="mt-4">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <ul className="divide-base-content/10 mt-1 divide-y">
+        {[...counts].map(([name, count]) => (
+          <li key={name} className="flex gap-4 py-2 text-white">
+            <span className="w-8 shrink-0 text-right font-bold tabular-nums">{count}x</span>
+            {name}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-sm">Insgesamt {names.length}</p>
+    </section>
   )
 }
+
+const OrderSummaryModal = ({ order, open, setOpen }: Props) => (
+  <Modal open={open} setOpen={setOpen} title="Einkaufsliste">
+    <ItemCounts
+      title="Gruppen-Artikel"
+      names={order.procurementWishes.flatMap((wish) => wish.items.map((item) => item.name))}
+    />
+    <ItemCounts
+      title="Einzel-Artikel"
+      names={order.orders
+        .filter((o) => !o.canceled)
+        .flatMap((o) => o.items.map((mapping) => mapping.item.name))}
+    />
+  </Modal>
+)
 
 export default OrderSummaryModal

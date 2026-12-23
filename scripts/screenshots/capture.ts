@@ -77,7 +77,9 @@ function waitForMagicLink(server: ScreenshotServer): Promise<string> {
 
 async function loginWithMagicLink(page: Page, server: ScreenshotServer) {
   await page.goto(baseUrl, { waitUntil: "networkidle" })
-  await page.getByRole("button", { name: "Server Konsole" }).click()
+  // only shown if there are other login methods, too
+  const consoleLogin = page.getByRole("button", { name: "Server Konsole" })
+  if (await consoleLogin.isVisible()) await consoleLogin.click()
   await page.getByPlaceholder("max.mustermann@example.com").fill(loginEmail)
 
   const magicLink = waitForMagicLink(server)

@@ -177,7 +177,7 @@ export const grouporderRouter = createTRPCRouter({
   update: adminProcedure.input(groupOrderValidationSchema.extend({ id })).mutation(async ({ ctx, input }) => {
     const groupOrder = await ctx.prisma.groupOrder.findUniqueOrThrow({ where: { id: input.id } })
     if (groupOrder.status !== 0) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
     }
     const payload = {
       name: input.name,
@@ -195,10 +195,10 @@ export const grouporderRouter = createTRPCRouter({
 
         const groupOrder = await tx.groupOrder.findUniqueOrThrow({ where: { id: input.id }, include: { orders: true } })
         if (groupOrder.status !== 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
         }
         if (groupOrder.orders.length > 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order already has orders" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "In diesem Gruppen-Kauf wurde schon etwas bestellt." })
         }
         await tx.groupOrder.update({ where: { id: input.id }, data: { status: 99 } })
       })
@@ -214,7 +214,7 @@ export const grouporderRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       // checks (in the same transaction) that the group order is still open
-      await buyItem(ctx.prisma, input.item, ctx.session.user.id, input.groupId, input.quantity)
+      return buyItem(ctx.prisma, input.item, ctx.session.user.id, input.groupId, input.quantity)
     }),
 
   undoBuyGroupOrderItem: protectedProcedure
@@ -233,7 +233,7 @@ export const grouporderRouter = createTRPCRouter({
           include: { groupOrder: true },
         })
         if (transaction.type !== 4 || transaction.groupOrder?.status !== 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
         }
         // nothing has been booked yet (see buyItem) - so just remove the reservation
         await tx.itemCategoryMapping.deleteMany({ where: { transactionId: transaction.id } })
@@ -255,7 +255,7 @@ export const grouporderRouter = createTRPCRouter({
         where: { id: input.groupId },
       })
       if (group.status !== 0) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
       }
       const items = await Promise.all(
         input.items.map((item) =>
@@ -277,7 +277,7 @@ export const grouporderRouter = createTRPCRouter({
           data: { status: 0 },
         })
         if (openGroup.count === 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
         }
         // one wish per piece, as a wish can contain every item only once
         const procWishes = []
@@ -313,7 +313,7 @@ export const grouporderRouter = createTRPCRouter({
           include: { GroupOrder: true }
         })
         if (pcWish.GroupOrder?.status !== 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
         }
         await tx.procurementWish.delete({
           where: {
@@ -331,10 +331,10 @@ export const grouporderRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const group = await ctx.prisma.groupOrder.findUniqueOrThrow({ where: { id: input.groupId } })
       if (group.status !== 0 || group.ordersClosedAt) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Orders are already closed" })
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Die Bestellungen sind bereits geschlossen." })
       }
       if (!input.goShopping && group.shopperId !== ctx.session.user.id) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "You are not the shopper of this group order" })
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Du bist nicht für den Einkauf eingetragen." })
       }
       return ctx.prisma.groupOrder.update({
         where: { id: group.id },
@@ -354,10 +354,10 @@ export const grouporderRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const group = await ctx.prisma.groupOrder.findUniqueOrThrow({ where: { id: input.groupId } })
       if (group.status !== 0) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Group Order is already closed" })
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf ist bereits geschlossen." })
       }
       if (!ctx.session.user.is_admin && group.shopperId !== ctx.session.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "Only admins or the shopper can set the category" })
+        throw new TRPCError({ code: "FORBIDDEN", message: "Die Kategorie können nur Admins und die einkaufende Person ändern." })
       }
       return ctx.prisma.groupOrder.update({
         where: { id: group.id },
@@ -373,7 +373,7 @@ export const grouporderRouter = createTRPCRouter({
       include: { orders: true, procurementWishes: { include: { items: true } } },
     })
     if (group.ordersClosedAt) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "Orders are already closed" })
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Die Bestellungen sind bereits geschlossen." })
     }
 
     const updatedGroup = await prisma.groupOrder.update({
@@ -415,7 +415,7 @@ export const grouporderRouter = createTRPCRouter({
       if (group.status !== 5) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Orders are not closed yet / or already have been closed",
+          message: "Der Gruppen-Kauf ist noch offen oder wurde schon abgerechnet.",
         })
       }
 
@@ -438,7 +438,7 @@ export const grouporderRouter = createTRPCRouter({
           if (fees.categories.some((cat) => cat.charges !== 0 && !cat.clearingAccountId)) {
             throw new TRPCError({
               code: "METHOD_NOT_SUPPORTED",
-              message: "Category has no clearing-account set - please contact an admin and let them fix it",
+              message: "Der Kategorie fehlt ein Verrechnungskonto. Bitte gib einem Admin Bescheid.",
             })
           }
           return { order, price, fees, totalAmount: price + fees.total }
@@ -448,7 +448,7 @@ export const grouporderRouter = createTRPCRouter({
           (itemBuy) => !pendingItemBuys.some((pending) => pending.order.id === itemBuy.id),
         )
       ) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Item buy is not part of this group order" })
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Ein Artikel gehört nicht zu diesem Gruppen-Kauf." })
       }
       for (const pending of pendingItemBuys) {
         creditOfDest += pending.price
@@ -471,7 +471,7 @@ export const grouporderRouter = createTRPCRouter({
                 throw new TRPCError({
                   code: "BAD_REQUEST",
                   message:
-                    "Item missing at billing! (Seems like a bad internal Error, or a malicious attempt)",
+                    "In der Abrechnung fehlt ein Artikel. Bitte lade die Seite neu.",
                 })
               }
               const item = billingItems[itemIndex]!
@@ -520,13 +520,13 @@ export const grouporderRouter = createTRPCRouter({
         throw new TRPCError({
           code: "BAD_REQUEST",
           message:
-            "User missing at billing! (Seems like a bad internal Error, or a malicious attempt)",
+            "In der Abrechnung fehlt eine Person. Bitte lade die Seite neu.",
         })
       }
       if (Math.abs(creditOfDest - input.expectedTotal) > BILLING_TOLERANCE) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: `Billed prices (${creditOfDest.toFixed(2)}€) don't match the total amount (${input.expectedTotal.toFixed(2)}€)`,
+          message: `Die Summe der Preise (${creditOfDest.toFixed(2)} €) passt nicht zu den Gesamtkosten (${input.expectedTotal.toFixed(2)} €).`,
         })
       }
 
@@ -537,7 +537,7 @@ export const grouporderRouter = createTRPCRouter({
           data: { status: 6 },
         })
         if (locked.count === 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group order has already been closed" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Gruppen-Kauf wurde bereits abgerechnet." })
         }
         // create transactions and update user balances
         for (const transaction of transactions) {
@@ -578,7 +578,7 @@ export const grouporderRouter = createTRPCRouter({
             if (!cat.balanceAccountId) {
               throw new TRPCError({
                 code: "METHOD_NOT_SUPPORTED",
-                message: "Category has no clearing-account set - please contact an admin and let them fix it",
+                message: "Der Kategorie fehlt ein Verrechnungskonto. Bitte gib einem Admin Bescheid.",
               })
             }
             await tx.clearingAccount.update({
@@ -643,21 +643,21 @@ export const grouporderRouter = createTRPCRouter({
       if (group.status !== 6) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Orders are not closed yet - can't revert!",
+          message: "Der Gruppen-Kauf ist noch nicht abgerechnet.",
         })
       }
       const compensation = group.orders.find((order) => order.type === 3 && !order.canceled)
       if (!canRevertGroupOrder(ctx.session.user, group.closedById, compensation?.createdAt)) {
         throw new TRPCError({
           code: "FORBIDDEN",
-          message: "Only admins or the user who closed the group order (within 2h) can revert it",
+          message: "Annullieren können nur Admins oder innerhalb von 2 Stunden die Person, die abgerechnet hat.",
         })
       }
 
       if (group.orders.filter(order => order.type === 3).filter(order => order.canceled === false).length > 1) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: "GroupOrder should have only one (or zero) compensation transaction!",
+          message: "Der Gruppen-Kauf hat mehrere Gutschriften. Bitte gib einem Admin Bescheid.",
         })
       }
 
@@ -668,7 +668,7 @@ export const grouporderRouter = createTRPCRouter({
           data: { status: 5 },
         })
         if (locked.count === 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Group order has already been reverted" })
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Die Abrechnung wurde bereits annulliert." })
         }
 
         for (const transaction of group.orders) {
@@ -679,7 +679,7 @@ export const grouporderRouter = createTRPCRouter({
             if (transaction.items.length > 0) {
               throw new TRPCError({
                 code: "INTERNAL_SERVER_ERROR",
-                message: "Combined transactions are currently not supported - please contact an admin",
+                message: "Gemischte Transaktionen werden nicht unterstützt. Bitte gib einem Admin Bescheid.",
               })
             }
 

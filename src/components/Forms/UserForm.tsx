@@ -9,39 +9,48 @@ type Props = {
 const UserForm = (props: Props) => {
   const trpcUtils = api.useUtils()
   const updateRequest = api.user.updateUser.useMutation()
-  const userDate = api.user.getUser.useQuery({ id: props.id! }, { enabled: !!props.id })
+  const { data: user } = api.user.getUser.useQuery({ id: props.id! }, { enabled: !!props.id })
   const [allowOverdrawOverride, setAllowOverdrawOverride] = useState<boolean | null>(null)
-  const allowOverdraw = allowOverdrawOverride ?? userDate.data?.allowOverdraw ?? false
+  const allowOverdraw = allowOverdrawOverride ?? user?.allowOverdraw ?? false
 
   const save = async () => {
-    if (!!props.id) {
-      await updateRequest.mutateAsync({ id: props.id, allowOverdraw: allowOverdraw })
-      await trpcUtils.user.invalidate()
-      props.finishAction()
+    if (!props.id) return
+    try {
+      await updateRequest.mutateAsync({ id: props.id, allowOverdraw })
+    } catch {
+      return // already reported (see utils/api.ts)
     }
+    await trpcUtils.user.invalidate()
+    props.finishAction()
   }
 
   return (
     <>
-      <h3 className="text-lg font-bold">User: {userDate?.data?.name}</h3>
-      <p className="">{userDate?.data?.id}</p>
+      <h2 className="pr-10 text-lg font-bold text-white">{user?.name}</h2>
+      <p className="text-base-content/80 text-xs wrap-anywhere">ID: {user?.id}</p>
 
-      <div className="py-6">
-        <div className="form-control">
-          <label className="label cursor-pointer">
-            <span className="label-text">User darf Konto überziehen?</span>
-            <input
-              type="checkbox"
-              className="checkbox"
-              checked={allowOverdraw}
-              onClick={() => setAllowOverdrawOverride(!allowOverdraw)}
-            />
-          </label>
-        </div>
-      </div>
-        <button className="btn btn-primary btn-block" onClick={save}>
-          Speichern
-        </button>
+      <label className="my-6 flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          className="checkbox"
+          checked={allowOverdraw}
+          onChange={() => setAllowOverdrawOverride(!allowOverdraw)}
+        />
+        <span>
+          <span className="font-medium text-white">Darf das Konto überziehen</span>
+          <span className="mt-1 block text-sm">
+            Wird außerdem unter „Aufladen“ als Person angezeigt, die Bargeld annimmt.
+          </span>
+        </span>
+      </label>
+      <button
+        type="button"
+        className="btn btn-primary btn-block"
+        onClick={() => void save()}
+        disabled={!user || updateRequest.isPending}
+      >
+        Speichern
+      </button>
     </>
   )
 }

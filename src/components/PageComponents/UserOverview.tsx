@@ -1,73 +1,68 @@
 import { useSession } from "next-auth/react"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { Users, Shield, Coins } from "lucide-react"
+import EditButton from "~/components/General/EditButton"
 import Modal from "~/components/Layout/Modal"
 import AdminSectionCard from "~/components/Layout/AdminSectionCard"
+import { formatEuro } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
+import { type StatCardProps } from "./StatsCard"
 import { api } from "~/utils/api"
 import UserForm from "../Forms/UserForm"
-import ActionResponsePopup, { type AnimationHandle } from "../General/ActionResponsePopup"
 import { Balance } from "../General/Balance"
 
 const UserOverview = () => {
   const allUsersRequest = api.user.getAllUsersDetailed.useQuery()
   const [selectedUser, setSelectedUser] = useState<Tid>()
-  const animationRef = useRef<AnimationHandle>(null)
   const { data: sessionData } = useSession()
 
   const userIsAdmin = sessionData?.user.is_admin ?? false
 
   // Calculate statistics
   const userCount = allUsersRequest.data?.length ?? 0
-  const adminCount = allUsersRequest.data?.filter(user => user.is_admin).length ?? 0
-  const creditworthyCount = allUsersRequest.data?.filter(user => user.allowOverdraw).length ?? 0
+  const adminCount = allUsersRequest.data?.filter((user) => user.is_admin).length ?? 0
+  const creditworthyCount = allUsersRequest.data?.filter((user) => user.allowOverdraw).length ?? 0
   const totalBalance = allUsersRequest.data?.reduce((sum, user) => sum + user.balance, 0) ?? 0
-  const positiveBalance = allUsersRequest.data?.reduce(
-    (sum, user) => sum + (user.balance > 0 ? user.balance : 0), 
-    0
-  ) ?? 0
-  const stats = [
+  const positiveBalance =
+    allUsersRequest.data?.reduce((sum, user) => sum + (user.balance > 0 ? user.balance : 0), 0) ?? 0
+  const stats: StatCardProps[] = [
     {
       icon: Users,
-      iconColor: "text-primary",
-      title: "Benutzer gesamt",
+      title: "Nutzer gesamt",
       value: userCount,
-      description: "Registrierte Benutzer",
-      colorClass: "primary"
+      description: "Registriert",
+      colorClass: "primary",
     },
     {
       icon: Shield,
-      iconColor: "text-warning",
-      title: "Administratoren",
+      title: "Admins",
       value: adminCount,
       description: "Mit Admin-Rechten",
-      colorClass: "warning"
+      colorClass: "warning",
     },
     {
       icon: Coins,
-      iconColor: "text-success",
       title: "Guthaben",
-      value: `${positiveBalance.toFixed(2)}€`,
+      value: formatEuro(positiveBalance),
       description: "Positive Kontostände",
-      colorClass: "success"
+      colorClass: "success",
     },
     {
       icon: Coins,
-      iconColor: "text-info",
       title: "Kreditwürdig",
       value: creditworthyCount,
       description: "Dürfen überziehen",
-      colorClass: "info"
-    }
+      colorClass: "info",
+    },
   ]
 
   const legendRow = (
     <tr>
       <th>Name</th>
       <th className="text-right">Guthaben</th>
-      <th className="text-center hidden md:table-cell">Kreditwürdig</th>
-      <th className="text-center hidden lg:table-cell">Admin</th>
-      {userIsAdmin && <th className="text-right">Aktionen</th>}
+      <th className="hidden text-center lg:table-cell">Kreditwürdig</th>
+      <th className="hidden text-center lg:table-cell">Admin</th>
+      {userIsAdmin && <th aria-label="Aktionen" />}
     </tr>
   )
 
@@ -75,68 +70,65 @@ const UserOverview = () => {
     <>
       <AdminSectionCard
         icon={Users}
-        title="Benutzerübersicht"
+        title="Alle Nutzer"
         statistics={stats}
         isLoading={allUsersRequest.isLoading}
         isEmpty={userCount === 0}
-        emptyStateText="Keine Benutzer vorhanden"
-        emptyStateSubtext="Erstelle den ersten Benutzer mit dem Button oben"
-        infoFooter="Admin-Rolle wird aus LDAP synchronisiert"
+        emptyStateText="Keine Nutzer vorhanden"
+        emptyStateSubtext="Nutzer erscheinen hier nach ihrer ersten Anmeldung."
+        infoFooter="Die Admin-Rolle wird automatisch aus dem zentralen Nutzerverzeichnis übernommen."
       >
         {userCount > 0 && (
           <>
-            <div className="overflow-x-auto rounded-lg border border-base-300">
-              <table className="table table-zebra">
-                <thead className="bg-base-200">
-                  {legendRow}
-                </thead>
+            <div className="rounded-field border-base-content/10 overflow-x-auto border">
+              <table className="max-sm:table-sm table">
+                <thead className="bg-base-200">{legendRow}</thead>
                 <tbody>
                   {allUsersRequest.data?.map((user) => (
-                    <tr key={user.id} className="hover:bg-base-200/50 transition-colors">
+                    <tr key={user.id}>
                       <td>
                         <div className="flex items-center space-x-3">
                           <div>
-                            <div className="font-bold">{user.name}</div>
+                            <div className="font-semibold text-white">{user.name}</div>
+                            <p className="text-base-content/80 mt-0.5 text-xs lg:hidden">
+                              {[user.is_admin && "Admin", user.allowOverdraw && "Kreditwürdig"]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </p>
                           </div>
                         </div>
                       </td>
                       <td className="text-right">
                         <Balance balance={user.balance} allowOverdraw={user.allowOverdraw} />
                       </td>
-                      <td className="text-center hidden md:table-cell">
+                      <td className="hidden text-center lg:table-cell">
                         {user.allowOverdraw ? (
-                          <span className="badge badge-success gap-2">
+                          <span className="badge badge-soft badge-success gap-2">
                             <Coins className="h-3 w-3" />
                             Ja
                           </span>
                         ) : (
-                          <span className="badge badge-ghost gap-2">
-                            Nein
-                          </span>
+                          <span className="badge badge-ghost gap-2">Nein</span>
                         )}
                       </td>
-                      <td className="text-center hidden lg:table-cell">
+                      <td className="hidden text-center lg:table-cell">
                         {user.is_admin ? (
-                          <span className="badge badge-warning gap-2">
+                          <span className="badge badge-soft badge-warning gap-2">
                             <Shield className="h-3 w-3" />
                             Admin
                           </span>
                         ) : (
-                          <span className="badge badge-ghost">
-                            Benutzer
-                          </span>
+                          <span className="badge badge-ghost">Nutzer</span>
                         )}
                       </td>
                       {userIsAdmin && (
                         <td className="text-right">
-                          <button
-                            className="btn btn-ghost btn-sm hover:btn-primary"
+                          <EditButton
+                            name={user.name}
                             onClick={() => {
                               setSelectedUser(user.id)
                             }}
-                          >
-                            Details
-                          </button>
+                          />
                         </td>
                       )}
                     </tr>
@@ -147,32 +139,24 @@ const UserOverview = () => {
 
             {/* Total Balance Summary */}
             <div className="mt-4 flex justify-end">
-              <div className="stats shadow">
-                <div className="stat">
-                  <div className="stat-title">Gesamtsaldo</div>
-                  <div className={`stat-value text-2xl ${
-                    totalBalance > 0 
-                      ? 'text-success' 
-                      : totalBalance < 0 
-                      ? 'text-error' 
-                      : 'text-base-content'
-                  }`}>
-                    {totalBalance > 0 && '+'}
-                    {totalBalance.toFixed(2)}€
-                  </div>
-                  <div className="stat-desc">Über alle Benutzer</div>
-                </div>
-              </div>
+              <p>
+                Saldo über alle Nutzer:{" "}
+                <span className="text-lg font-bold text-white tabular-nums">
+                  {formatEuro(totalBalance)}
+                </span>
+              </p>
             </div>
           </>
         )}
       </AdminSectionCard>
 
       <Modal open={!!selectedUser} setOpen={() => setSelectedUser(undefined)}>
-        <UserForm key={selectedUser} id={selectedUser} finishAction={() => setSelectedUser(undefined)} />
+        <UserForm
+          key={selectedUser}
+          id={selectedUser}
+          finishAction={() => setSelectedUser(undefined)}
+        />
       </Modal>
-
-      <ActionResponsePopup ref={animationRef} />
     </>
   )
 }

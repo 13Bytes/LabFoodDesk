@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { calculateSplit, canRevertGroupOrder } from "~/helper/generalFunctions"
+import { calculateSplit, canRevertGroupOrder, formatEuro } from "~/helper/generalFunctions"
 
 describe("calculateSplit", () => {
   it("splits by factors (empty = 1)", () => {
@@ -50,5 +50,15 @@ describe("canRevertGroupOrder", () => {
   it("denies other users", () => {
     expect(canRevertGroupOrder({ id: "other", is_admin: false }, "closer", closedAt, closedAt)).toBe(false)
     expect(canRevertGroupOrder(undefined, "closer", closedAt, closedAt)).toBe(false)
+  })
+})
+
+describe("formatEuro", () => {
+  it("formats german prices without a negative zero", () => {
+    const plain = (amount: number) => formatEuro(amount).replace("\u00a0", " ")
+    expect(plain(1.2)).toBe("1,20 €")
+    expect(plain(1234.5)).toBe("1.234,50 €")
+    expect(plain(-3.4)).toBe("-3,40 €")
+    expect(plain(-0.0000001)).toBe("0,00 €")
   })
 })

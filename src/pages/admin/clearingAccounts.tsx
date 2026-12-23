@@ -1,14 +1,13 @@
-import { useSession } from "next-auth/react"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { z } from "zod"
-import ActionResponsePopup, {
-  type AnimationHandle,
-  animate,
-} from "~/components/General/ActionResponsePopup"
-import { ArrowRight, Info, Send } from "lucide-react"
-import DecimalInput from "~/components/General/DecimalInput"
+import { Send } from "lucide-react"
+import Field from "~/components/General/Field"
+import { toast } from "~/components/General/Toast"
+import PageHeader from "~/components/Layout/PageHeader"
 import RegularPage from "~/components/Layout/RegularPage"
 import ClearingAccountOverview from "~/components/PageComponents/ClearingAccountOverview"
+import { AmountInput, UserSelect } from "~/components/PageComponents/MoneyInputs"
+import { formatEuro } from "~/helper/generalFunctions"
 import { type Tid, id } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 
@@ -20,185 +19,104 @@ export const sendMoneyFromClearingAccountSchema = z.object({
 })
 
 const ClearingAccountPage = () => {
-  const animationRef = useRef<AnimationHandle>(null)
-
-  const allUserRequest = api.user.getAllUsers.useQuery()
   const allClearingAccountsRequest = api.clearingAccount.getAll.useQuery()
 
   const trpcUtils = api.useUtils()
 
-  const session = useSession()
   const [amountSend, setAmountSend] = useState<number>(1)
   const [selectedDestinationUser, setSelectedDestinationUser] = useState<Tid>()
   const [selectedOriginClearingAccount, setSelectedOriginClearingAccount] = useState<Tid>()
   const [noteSend, setNoteSend] = useState<string>()
 
-  const correctEntries = !!selectedDestinationUser && !!selectedOriginClearingAccount
+  // negative amounts are allowed, they book money back to the clearing account
+  const correctEntries =
+    !!selectedDestinationUser && !!selectedOriginClearingAccount && !!amountSend
 
-  const apiSendMoneyForProcurement = api.clearingAccount.sendMoneyFromClearingAccount.useMutation()
-  const resetEntries = () => {
-    setAmountSend(1)
-    setSelectedDestinationUser("")
-    setSelectedOriginClearingAccount("")
-    setNoteSend("")
-  }
+  const sendRequest = api.clearingAccount.sendMoneyFromClearingAccount.useMutation()
 
-  const sendMoneyAction = () => {
-    if (!correctEntries) {
-      animate(animationRef, "failure")
-      return
-    }
-    apiSendMoneyForProcurement
-      .mutateAsync({
+  const sendMoneyAction = async () => {
+    if (!correctEntries) return
+    try {
+      await sendRequest.mutateAsync({
         amount: amountSend,
         destinationUserId: selectedDestinationUser,
         sourceClearingAccountId: selectedOriginClearingAccount,
         note: noteSend,
       })
-      .then(() => {
-        animate(animationRef, "success")
-        void trpcUtils.clearingAccount.invalidate()
-        resetEntries()
-      })
-      .catch(() => {
-        animate(animationRef, "failure")
-      })
+    } catch {
+      return // already reported (see utils/api.ts)
+    }
+    toast.success(`${formatEuro(amountSend)} ausgezahlt`)
+    setAmountSend(1)
+    setSelectedDestinationUser("")
+    setSelectedOriginClearingAccount("")
+    setNoteSend("")
+    await Promise.all([
+      trpcUtils.clearingAccount.invalidate(),
+      trpcUtils.user.invalidate(),
+      trpcUtils.transaction.invalidate(),
+    ])
   }
 
   return (
     <RegularPage>
-      <div className="card flex flex-col bg-base-200 shadow-sm">
-        <ClearingAccountOverview />
-      </div>
+      <PageHeader title="Verrechnungskonten" />
+      <ClearingAccountOverview />
 
-      <div className="card border border-base-300 bg-base-100 shadow-xl mt-6">
-        <div className="card-body p-6">
-          {/* Header Section */}
-          <div className="mb-6 flex items-center gap-3">
-            <Send className="h-6 w-6 text-primary" />
-            <h2 className="text-2xl font-bold text-base-content">Verrechnungskonto aufwenden</h2>
-          </div>
-
-          {/* Amount Input Section */}
-          <div className="mb-4">
-            <label className="label">
-              <span className="label-text font-semibold">Betrag</span>
-            </label>
-            <div className="flex items-center gap-2">
-              <DecimalInput
-                className="input w-32 font-bold"
-                value={amountSend}
-                onChange={setAmountSend}
-              />
-              <span className="text-lg font-semibold">€</span>
-            </div>
-          </div>
-
-          {/* Note Input Section */}
-          <div className="mb-4">
-            <label className="label">
-              <span className="label-text font-semibold">Verwendungszweck</span>
-            </label>
+      <section className="panel space-y-5 p-4 sm:p-6">
+        <div>
+          <h2 className="flex items-center gap-2.5 text-lg font-semibold text-white">
+            <Send className="text-primary h-5 w-5" aria-hidden="true" />
+            Auszahlen
+          </h2>
+          <p className="mt-1">
+            Überweise Geld von einem Verrechnungskonto an einen Nutzer, z. B. für einen Einkauf. Dir
+            selbst kannst du nichts auszahlen.
+          </p>
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          <Field label="Von Verrechnungskonto">
+            <select
+              className="select w-full"
+              value={selectedOriginClearingAccount ?? ""}
+              onChange={(e) => setSelectedOriginClearingAccount(e.target.value)}
+            >
+              <option value="" disabled>
+                Verrechnungskonto auswählen
+              </option>
+              {allClearingAccountsRequest.data?.map((account) => (
+                <option value={account.id} key={account.id}>
+                  {account.name} ({formatEuro(account.balance)})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <UserSelect
+            label="An"
+            value={selectedDestinationUser ?? ""}
+            onChange={setSelectedDestinationUser}
+          />
+          <AmountInput label="Betrag" value={amountSend} onChange={setAmountSend} allowNegative />
+          <Field label="Verwendungszweck">
             <input
               type="text"
-              className="input w-full"
-              value={noteSend}
-              placeholder="Grund für Überweisung eingeben..."
+              className="input input-lg w-full"
+              value={noteSend ?? ""}
+              placeholder="z. B. Getränke nachgekauft"
               onChange={(e) => setNoteSend(e.target.value)}
             />
-          </div>
-
-          {/* Transfer Direction Section */}
-          <div className="mb-6">
-            <label className="label">
-              <span className="label-text font-semibold">Überweisung</span>
-            </label>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto_1fr] items-center">
-              {/* Source Account Selector */}
-              <div className="form-control">
-                <label className="label">
-                  <span className="label-text text-sm">Von Verrechnungskonto</span>
-                </label>
-                <select
-                  className="select select-bordered w-full font-bold"
-                  id="sel-source-account"
-                  value={selectedOriginClearingAccount || ""}
-                  onChange={(e) => {
-                    setSelectedOriginClearingAccount(e.target.value)
-                  }}
-                >
-                  <option value="" disabled>
-                    Verrechnungskonto wählen...
-                  </option>
-                  {allClearingAccountsRequest.data?.map((account) => {
-                    if (account.id !== session.data?.user.id)
-                      return (
-                        <option value={account.id} key={account.id}>
-                          {account.name}
-                        </option>
-                      )
-                  })}
-                </select>
-              </div>
-
-              {/* Arrow Icon */}
-              <div className="flex justify-center mt-8">
-                <ArrowRight className="h-8 w-8 text-primary" />
-              </div>
-
-              {/* Destination User Selector */}
-              <div className="form-control">
-                <label className="label">
-                  <span className="label-text text-sm">An Benutzer</span>
-                </label>
-                <select
-                  className="select select-bordered w-full font-bold"
-                  id="sel-dest-user"
-                  value={
-                    !!(selectedDestinationUser && allUserRequest.data)
-                      ? selectedDestinationUser
-                      : ""
-                  }
-                  onChange={(e) => {
-                    setSelectedDestinationUser(e.target.value)
-                  }}
-                >
-                  <option value="" disabled>
-                    Benutzer wählen...
-                  </option>
-                  {allUserRequest.data?.map((user) => {
-                    if (user.id !== session.data?.user.id)
-                      return (
-                        <option value={user.id} key={user.id}>
-                          {user.name}
-                        </option>
-                      )
-                  })}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Info Alert */}
-          <div className="alert alert-info shadow-sm mb-4">
-            <Info />
-            <span className="text-sm">Du kannst dir selbst keine Auszahlung genehmigen</span>
-          </div>
-
-          {/* Action Button */}
-          <div className="flex justify-end">
-            <button
-              className={`btn btn-primary gap-2 ${!correctEntries ? "btn-disabled" : ""}`}
-              onClick={() => sendMoneyAction()}
-            >
-              <Send className="h-5 w-5" />
-              Überweisung ausführen
-            </button>
-          </div>
+          </Field>
         </div>
-      </div>
-
-      <ActionResponsePopup ref={animationRef} />
+        <button
+          type="button"
+          className="btn btn-primary w-full sm:w-auto"
+          disabled={!correctEntries || sendRequest.isPending}
+          onClick={() => void sendMoneyAction()}
+        >
+          <Send className="h-4 w-4" />
+          {correctEntries ? `${formatEuro(amountSend)} auszahlen` : "Auszahlen"}
+        </button>
+      </section>
     </RegularPage>
   )
 }

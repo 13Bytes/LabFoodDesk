@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Pagination } from "~/components/General/Pagination"
-import CenteredPage from "~/components/Layout/CenteredPage"
+import PageHeader from "~/components/Layout/PageHeader"
+import RegularPage from "~/components/Layout/RegularPage"
 import TransactionList from "~/components/PageComponents/TransactionList"
 import { api } from "~/utils/api"
 
@@ -28,10 +29,11 @@ const AdminTransactionPage = () => {
   const maxPage = hasNextPage ? Infinity : page
 
   return (
-    <CenteredPage>
+    <RegularPage>
+      <PageHeader title="Transaktionen" />
       <TransactionList transactions={transactionData?.pages[page]?.items} />
       <Pagination page={page} maxPage={maxPage} setPage={setPage} fetchNextPage={fetchNextPage} />
-    </CenteredPage>
+    </RegularPage>
   )
 }
 

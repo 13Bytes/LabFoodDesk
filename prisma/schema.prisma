@@ -166,7 +166,7 @@ model Transaction {
   canceledByUserId       String?
   items                  ItemCategoryMapping[]
   procurementItems       ProcurementItemBilling[]
-  // only for reserved group-order buys (type=4) - their fees are calculated on close
+  // markups at the time of the buy - to take back the fees on undo and to calculate them on close of a group order
   categoryFees           TransactionCategoryFee[]
   amountWithoutFees      Float? // without category-markup
   totalAmount            Float // without category-markup

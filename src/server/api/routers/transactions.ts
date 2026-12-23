@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
-import { calculateFeesPerCategory } from "~/helper/dataProcessing"
+import { calculateFeesPerCategory, categoryFeesAsMarkups } from "~/helper/dataProcessing"
 import { id } from "~/helper/zodTypes"
 
 import {
@@ -246,7 +246,7 @@ export const transactionRouter = createTRPCRouter({
       if (input.amount <= 0) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't send a negative amount",
+          message: "Der Betrag muss größer als 0 sein.",
         })
       }
 
@@ -287,19 +287,19 @@ export const transactionRouter = createTRPCRouter({
       if (new Set(sourceUserIds).size !== sourceUserIds.length) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't request money from the same user twice",
+          message: "Du kannst von einem Nutzer nur einmal gleichzeitig Geld einfordern.",
         })
       }
       if (sourceUserIds.includes(ctx.session.user.id)) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't request money from yourself",
+          message: "Du kannst kein Geld von dir selbst einfordern.",
         })
       }
       if (input.requests.some((request) => !(request.amount > 0))) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "You can't request a negative amount - send money instead",
+          message: "Der Betrag muss größer als 0 sein. Zum Überweisen nutze „Senden“.",
         })
       }
       const moneySourceUsers = await ctx.prisma.user.findMany({
@@ -307,7 +307,7 @@ export const transactionRouter = createTRPCRouter({
         select: { id: true },
       })
       if (moneySourceUsers.length !== sourceUserIds.length) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "User not found" })
+        throw new TRPCError({ code: "NOT_FOUND", message: "Der Nutzer wurde nicht gefunden." })
       }
       const totalAmount = input.requests.reduce((sum, request) => sum + request.amount, 0)
 
@@ -368,12 +368,12 @@ export const transactionRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const transaction = await ctx.prisma.transaction.findUniqueOrThrow({
         where: { id: input.transactionId },
-        include: { items: { include: { item: true, categories: true } }, procurementItems: { include: { item: { include: { categories: true } } } } }
+        include: { categoryFees: true, items: { include: { item: true, categories: true } }, procurementItems: { include: { item: { include: { categories: true } } } } }
       })
       if (transaction.createdAt < new Date(Date.now() - 1000 * 60 * 15)) { // 15min - in ms
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Transaction is too old to be undone",
+          message: "Das geht nur innerhalb von 15 Minuten nach dem Kauf.",
         })
       }
 
@@ -382,13 +382,13 @@ export const transactionRouter = createTRPCRouter({
         if (transaction.userId !== ctx.session.user.id) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "You can only undo your own Transactions",
+            message: "Du kannst nur deine eigenen Käufe stornieren.",
           })
         }
         if (!!transaction.groupOrderId) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "You can't exit from group-orders after the fact",
+            message: "Käufe aus abgerechneten Gruppen-Käufen können nicht einzeln storniert werden.",
           })
         }
         await ctx.prisma.$transaction(async (tx) => {
@@ -400,7 +400,7 @@ export const transactionRouter = createTRPCRouter({
           if (undone.count === 0) {
             throw new TRPCError({
               code: "BAD_REQUEST",
-              message: "Transaction was already undone",
+              message: "Der Kauf wurde bereits storniert.",
             })
           }
           await tx.user.update({
@@ -415,7 +415,12 @@ export const transactionRouter = createTRPCRouter({
             })
           }
           for (const item of transaction.items) {
-            const fees = calculateFeesPerCategory(item.item.price, item.categories)
+            // buys from before the markups were stored only have the link to their categories
+            const markups =
+              transaction.categoryFees.length > 0
+                ? categoryFeesAsMarkups(transaction.categoryFees)
+                : item.categories
+            const fees = calculateFeesPerCategory(item.item.price, markups)
             for (const cat of fees.categories) {
               if (cat.clearingAccountId && cat.charges !== 0) {
                 await tx.clearingAccount.update({
@@ -431,7 +436,7 @@ export const transactionRouter = createTRPCRouter({
         // TODO!
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "This kind of transaction currently doesn't support undoing",
+          message: "Diese Art von Transaktion kann nicht storniert werden.",
         })
       }
     })

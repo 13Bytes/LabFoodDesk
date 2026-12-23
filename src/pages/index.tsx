@@ -1,10 +1,15 @@
-import { CheckCircle, Code2, Info, XCircle } from "lucide-react"
-import { type GetServerSidePropsContext, type InferGetServerSidePropsType, type NextPage } from "next"
+import { Code2 } from "lucide-react"
+import {
+  type GetServerSidePropsContext,
+  type InferGetServerSidePropsType,
+  type NextPage,
+} from "next"
 import { signIn } from "next-auth/react"
 import { useRouter } from "next/router"
 import { useEffect, useState } from "react"
 import { useForm, type SubmitHandler } from "react-hook-form"
-import CenteredPage from "~/components/Layout/CenteredPage"
+import Field from "~/components/General/Field"
+import { switchOptionClasses } from "~/components/Layout/PageHeader"
 
 // NextAuth error messages (https://next-auth.js.org/configuration/pages)
 // get thrown as query parameters in the URL
@@ -15,7 +20,8 @@ const nextAuthErrorMessages = {
   OAuthCreateAccount: "Versuche dich mit einem anderen Account anzumelden.",
   EmailCreateAccount: "Versuche dich mit einem anderen Account anzumelden.",
   Callback: "Versuche dich mit einem anderen Account anzumelden.",
-  OAuthAccountNotLinked: "Um die Sicherheit deines Accounts zu bestätigen, melde dich mit demselben Account an, den du ursprünglich verwendet hast.",
+  OAuthAccountNotLinked:
+    "Um die Sicherheit deines Accounts zu bestätigen, melde dich mit demselben Account an, den du ursprünglich verwendet hast.",
   EmailSignin: "Die E-Mail konnte nicht gesendet werden.",
   CredentialsSignin: "Anmeldung fehlgeschlagen. Überprüfe die angegebenen Daten.",
   SessionRequired: "Bitte melde dich an, um auf diese Seite zuzugreifen.",
@@ -35,16 +41,25 @@ type HomeProps = InferGetServerSidePropsType<typeof getServerSideProps> & {
 }
 
 const Home: NextPage<HomeProps> = ({ isProduction, keycloakEnabled, ldapEnabled }) => {
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormData>()
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<FormData>()
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<"credentials" | "email" | "keycloak">(keycloakEnabled ? "keycloak" : "credentials")
-  const router = useRouter()  // Handle NextAuth errors from query parameters
+  const loginMethods = [
+    ...(keycloakEnabled ? [{ key: "keycloak", label: "ASL-Account" } as const] : []),
+    ...(ldapEnabled ? [{ key: "credentials", label: "Benutzername" } as const] : []),
+    ...(!isProduction ? [{ key: "email", label: "Server Konsole" } as const] : []),
+  ]
+  const [activeTab, setActiveTab] = useState(loginMethods[0]?.key)
+  const router = useRouter() // Handle NextAuth errors from query parameters
   const authError = router.query.error
   const queryErrorMessage =
     authError && typeof authError === "string"
-      ? nextAuthErrorMessages[authError as keyof typeof nextAuthErrorMessages] ??
-      nextAuthErrorMessages.default
+      ? (nextAuthErrorMessages[authError as keyof typeof nextAuthErrorMessages] ??
+        nextAuthErrorMessages.default)
       : null
   const visibleError = error ?? queryErrorMessage
 
@@ -53,11 +68,12 @@ const Home: NextPage<HomeProps> = ({ isProduction, keycloakEnabled, ldapEnabled 
       // Clear the error from URL to prevent it from persisting
       const restQuery = { ...router.query }
       delete restQuery.error
-      void router.replace({ pathname: router.pathname, query: restQuery }, undefined, { shallow: true })
+      void router.replace({ pathname: router.pathname, query: restQuery }, undefined, {
+        shallow: true,
+      })
     }
   }, [authError, router])
 
-  const isDevelopment = !isProduction
   const onCredentialsSubmit: SubmitHandler<FormData> = async (data) => {
     setError(null)
     setSuccess(null)
@@ -70,8 +86,7 @@ const Home: NextPage<HomeProps> = ({ isProduction, keycloakEnabled, ldapEnabled 
 
       if (result?.ok) {
         void router.push("/buy")
-      }
-      else if (result?.error) {
+      } else if (result?.error) {
         console.error("Login error:", result.error)
         if (result.error === "CredentialsSignin") {
           setError(nextAuthErrorMessages.CredentialsSignin)
@@ -105,211 +120,139 @@ const Home: NextPage<HomeProps> = ({ isProduction, keycloakEnabled, ldapEnabled 
   }
 
   return (
-    <CenteredPage>
-      <div className="min-h-screen flex items-center justify-center px-4 py-12">
-        <div className="max-w-md w-full space-y-8">
-          {/* Header */}
-          <div className="text-center">
-            <h1 className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
-              <span className="text-primary">Lab</span> Eats
-            </h1>
-            <p className="mt-6 text-lg text-white">
-              Willkommen! Bitte melde dich an.
-            </p>
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-4 py-8">
+      <header className="text-center">
+        <h1 className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
+          <span className="text-primary">Lab</span> Eats
+        </h1>
+        <p className="mt-4 text-lg">Willkommen! Bitte melde dich an.</p>
+      </header>
+
+      <div className="panel space-y-5 p-4 sm:p-6">
+        {loginMethods.length > 1 && (
+          <div
+            className="rounded-field border-base-content/10 bg-base-200 flex border p-1"
+            role="group"
+            aria-label="Art der Anmeldung"
+          >
+            {loginMethods.map((method) => (
+              <button
+                type="button"
+                key={method.key}
+                aria-pressed={activeTab === method.key}
+                className={switchOptionClasses(activeTab === method.key)}
+                onClick={() => setActiveTab(method.key)}
+              >
+                {method.label}
+              </button>
+            ))}
           </div>
+        )}
 
-          {/* Login Form Card */}
-          <div className="card bg-base-200 shadow-xl">
-            <div className="card-body">
-              {/* Tab Navigation (only show if both methods are available) */}
-              <div className="tabs tabs-boxed mb-6">
-                {keycloakEnabled && (
-                  <button
-                    className={`tab tab-lg flex-1 ${activeTab === "keycloak" ? "tab-active" : ""}`}
-                    onClick={() => setActiveTab("keycloak")}
-                  >
-                    ASL Account
-                  </button>
-                )}
-                {ldapEnabled && (
-                  <button
-                    className={`tab tab-lg flex-1 ${activeTab === "credentials" ? "tab-active" : ""}`}
-                    onClick={() => setActiveTab("credentials")}
-                  >
-                    Credentials
-                  </button>
-                )}
-                {isDevelopment && (
-                  <button
-                    className={`tab tab-lg flex-1 ${activeTab === "email" ? "tab-active" : ""}`}
-                    onClick={() => setActiveTab("email")}
-                  >
-                    Server Konsole
-                  </button>
-                )}
-              </div>
+        {visibleError && (
+          <p
+            role="alert"
+            className="rounded-field border-error/40 bg-error/10 border p-3 text-white"
+          >
+            {visibleError}
+          </p>
+        )}
+        {success && (
+          <p
+            role="status"
+            className="rounded-field border-success/40 bg-success/10 border p-3 text-white"
+          >
+            {success}
+          </p>
+        )}
 
-              {/* Error/Success Messages */}
-              {visibleError && (
-                <div className="alert alert-error mb-4">
-                  <XCircle className="stroke-current shrink-0 h-6 w-6" />
-                  <span>{visibleError}</span>
-                </div>
-              )}
-              {success && (
-                <div className="alert alert-success mb-4">
-                  <CheckCircle className="stroke-current shrink-0 h-6 w-6" />
-                  <span>{success}</span>
-                </div>
-              )}
+        {activeTab === "credentials" && (
+          <form onSubmit={handleSubmit(onCredentialsSubmit)} className="space-y-4">
+            <Field label="ASL-Benutzername" error={errors.username?.message}>
+              <input
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                placeholder="max.mustermann"
+                className={`input w-full ${errors.username ? "input-error" : ""}`}
+                {...register("username", {
+                  required: "Gib deinen Benutzernamen ein.",
+                  minLength: { value: 2, message: "Der Benutzername hat mindestens 2 Zeichen." },
+                })}
+              />
+            </Field>
+            <Field label="Passwort" error={errors.password?.message}>
+              <input
+                type="password"
+                autoComplete="current-password"
+                className={`input w-full ${errors.password ? "input-error" : ""}`}
+                {...register("password", { required: "Gib dein Passwort ein." })}
+              />
+            </Field>
+            <button type="submit" className="btn btn-primary btn-block" disabled={isSubmitting}>
+              {isSubmitting && <span className="loading loading-sm loading-spinner" />}
+              Anmelden
+            </button>
+          </form>
+        )}
 
-              {/* LDAP/Credentials Login Form */}
-              {activeTab === "credentials" && (
-                <form onSubmit={handleSubmit(onCredentialsSubmit)} className="space-y-4">
-                  <div className="form-control">
-                    <label className="label">
-                      <span className="label-text">ASL-Benutzername</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="max.mustermann"
-                      className={`input w-full ${errors.username ? "input-error" : ""}`}
-                      {...register("username", {
-                        required: "Benutzername ist erforderlich",
-                        minLength: { value: 2, message: "Benutzername muss mindestens 2 Zeichen lang sein" }
-                      })}
-                    />
-                    {errors.username && (
-                      <label className="label">
-                        <span className="label-text-alt text-error">{errors.username.message}</span>
-                      </label>
-                    )}
-                  </div>
-
-                  <div className="form-control">
-                    <label className="label">
-                      <span className="label-text">Passwort</span>
-                    </label>
-                    <input
-                      type="password"
-                      placeholder="••••••••"
-                      className={`input w-full ${errors.password ? "input-error" : ""}`}
-                      {...register("password", {
-                        required: "Passwort ist erforderlich",
-                        minLength: { value: 1, message: "Passwort darf nicht leer sein" }
-                      })}
-                    />
-                    {errors.password && (
-                      <label className="label">
-                        <span className="label-text-alt text-error">{errors.password.message}</span>
-                      </label>
-                    )}
-                  </div>
-
-                  <button
-                    type="submit"
-                    className={`btn btn-primary w-full ${isSubmitting ? "loading" : ""}`}
-                    disabled={isSubmitting}
-                  >
-                    {isSubmitting ? "Anmeldung läuft..." : "Mit ASL-Account anmelden"}
-                  </button>
-                </form>
-              )}
-
-              {/* Magic Link Login Form (Development only) */}
-              {activeTab === "email" && (
-                <form onSubmit={handleSubmit(onEmailSubmit)} className="space-y-4">
-                  <div className="alert alert-info">
-                    <Info className="h-6 w-6" />
-                    <div>
-                      <p className="text-sm">
-                        <strong>Entwicklungsmodus:</strong> Du kannst dich mit einem Magic Link anmelden.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="form-control">
-                    <label className="label">
-                      <span className="label-text">E-Mail-Adresse</span>
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="max.mustermann@example.com"
-                      className={`input w-full ${errors.email ? "input-error" : ""}`}
-                      {...register("email", {
-                        required: "E-Mail-Adresse ist erforderlich",
-                        pattern: {
-                          value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-                          message: "Ungültige E-Mail-Adresse"
-                        }
-                      })}
-                    />
-                    {errors.email && (
-                      <label className="label">
-                        <span className="label-text-alt text-error">{errors.email.message}</span>
-                      </label>
-                    )}
-                  </div>
-
-                  <button
-                    type="submit"
-                    className={`btn btn-secondary w-full ${isSubmitting ? "loading" : ""}`}
-                    disabled={isSubmitting}
-                  >
-                    {isSubmitting ? "Magic Link wird gesendet..." : "Magic Link senden"}
-                  </button>
-                </form>
-              )}
-
-              {activeTab === "keycloak" && (
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    className="btn btn-outline w-full"
-                    onClick={() =>
-                      void signIn("keycloak", {
-                        callbackUrl: new URL("/buy", window.location.origin).toString(),
-                      })
-                    }
-                  >
-                    Login mit ASL Account
-                  </button>
-                </div>
-              )}
-
-              {/* Info Section */}
-              <div className="divider"></div>
-              <div className="text-center">
-                <p className="text-sm text-base-content opacity-70">
-                  {isProduction
-                    ? "Melde dich mit deinem ASL-Account an, um auf LabEats zuzugreifen."
-                    : "Im Entwicklungsmodus stehen sowohl ASL-Account als auch Magic Link zur Verfügung."
-                  }
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* GitHub Link */}
-          <div className="text-center">
-            <a
-              className="btn btn-ghost btn-sm"
-              target="_blank"
-              rel="noopener noreferrer"
-              href="https://github.com/13bytes/labfooddesk"
+        {activeTab === "email" && (
+          <form onSubmit={handleSubmit(onEmailSubmit)} className="space-y-4">
+            <Field
+              label="E-Mail-Adresse"
+              hint="Nur in der Entwicklung: Der Magic Link erscheint in der Serverkonsole."
+              error={errors.email?.message}
             >
-              <Code2 className="h-6 w-6" />
-              <span className="ml-2">GitHub</span>
-            </a>
-          </div>
-        </div>
+              <input
+                type="email"
+                placeholder="max.mustermann@example.com"
+                className={`input w-full ${errors.email ? "input-error" : ""}`}
+                {...register("email", {
+                  required: "Gib deine E-Mail-Adresse ein.",
+                  pattern: {
+                    value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
+                    message: "Das ist keine gültige E-Mail-Adresse.",
+                  },
+                })}
+              />
+            </Field>
+            <button type="submit" className="btn btn-primary btn-block" disabled={isSubmitting}>
+              {isSubmitting && <span className="loading loading-sm loading-spinner" />}
+              Magic Link senden
+            </button>
+          </form>
+        )}
+
+        {activeTab === "keycloak" && (
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={() =>
+              void signIn("keycloak", {
+                callbackUrl: new URL("/buy", window.location.origin).toString(),
+              })
+            }
+          >
+            Mit ASL-Account anmelden
+          </button>
+        )}
       </div>
-    </CenteredPage>
+
+      <a
+        className="btn btn-ghost btn-sm self-center"
+        target="_blank"
+        rel="noopener noreferrer"
+        href="https://github.com/13bytes/labfooddesk"
+      >
+        <Code2 className="h-5 w-5" />
+        GitHub
+      </a>
+    </div>
   )
 }
 
 export async function getServerSideProps(context: GetServerSidePropsContext) {
-  const { req, res } = context;
+  const { req, res } = context
   // Get the session from the server using the getServerSession wrapper function
   const { getServerAuthSession, keycloakEnabled, ldapEnabled } = await import("~/server/auth")
 

@@ -13,17 +13,17 @@ const RankingCard = (props: {
   emptyText: string
   className?: string
 }) => (
-  <div className={`rounded-box bg-base-200 min-w-0 p-5 shadow-sm sm:p-6 ${props.className ?? ""}`}>
+  <div className={`panel min-w-0 p-4 sm:p-6 ${props.className ?? ""}`}>
     <div className="mb-4 flex items-center gap-3">
       <props.icon aria-hidden="true" className="text-primary h-5 w-5 shrink-0" />
-      <h2 className="text-base-content/70 min-w-0 font-medium">{props.title}</h2>
+      <h2 className="min-w-0 text-lg font-semibold text-white">{props.title}</h2>
     </div>
     {props.entries.length === 0 ? (
-      <p className="text-base-content/70 text-sm">{props.emptyText}</p>
+      <p className="text-base-content/80 text-sm">{props.emptyText}</p>
     ) : (
       <table className="w-full table-fixed text-sm">
         <caption className="sr-only">{props.title}</caption>
-        <thead className="text-base-content/60 text-xs">
+        <thead className="text-base-content/80 text-xs">
           <tr>
             <th scope="col" className="pr-3 pb-3 text-left font-medium">
               Artikel
@@ -42,16 +42,16 @@ const RankingCard = (props: {
         <tbody>
           {props.entries.map((entry, index) => (
             <tr key={entry.name} className="border-base-content/10 border-t">
-              <th
-                scope="row"
-                className="py-3 pr-3 text-left align-top font-medium wrap-anywhere"
-              >
-                <span className="text-base-content/50 mr-2">{index + 1}.</span>
+              <th scope="row" className="py-3 pr-3 text-left align-top font-medium wrap-anywhere">
+                <span className="text-base-content/80 mr-2">{index + 1}.</span>
                 {entry.name}
               </th>
               <td className="py-3 pr-4 text-right align-top tabular-nums">{entry.count}</td>
-              <td className="border-base-content/10 text-base-content/70 border-l py-3 pl-4 text-right align-top tabular-nums">
-                {entry.averagePerWeek.toFixed(1)}
+              <td className="border-base-content/10 text-base-content/80 border-l py-3 pl-4 text-right align-top tabular-nums">
+                {entry.averagePerWeek.toLocaleString("de-DE", {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                })}
               </td>
             </tr>
           ))}

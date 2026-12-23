@@ -3,10 +3,10 @@ import { useEffect, useMemo } from "react"
 import type { SubmitHandler } from "react-hook-form"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
+import Field from "~/components/General/Field"
 import { type Tid, formCategories, id } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 import CategorySelector from "../FormElements/CategorySelector"
-
 
 export const createProcItemSchema = z.object({
   name: z.string(),
@@ -25,7 +25,10 @@ const ProcurementItemForm = (props: Props) => {
   const allCategoriesRequest = api.category.getAll.useQuery()
   const createProcurementItemRequest = api.item.createProcurementItem.useMutation()
   const updateProcurementItemRequest = api.item.updateProcurementItem.useMutation()
-  const currentItem = api.item.getProcurementItem.useQuery({ id: props.id! }, { enabled: !!props.id })
+  const currentItem = api.item.getProcurementItem.useQuery(
+    { id: props.id! },
+    { enabled: !!props.id },
+  )
 
   const {
     register: addItemRegister,
@@ -60,10 +63,14 @@ const ProcurementItemForm = (props: Props) => {
       ...data,
       categories: data.categories.map((category) => category.value),
     }
-    if (!!props.id) {
-      await updateProcurementItemRequest.mutateAsync({ id: props.id, ...dataToSend })
-    } else {
-      await createProcurementItemRequest.mutateAsync(dataToSend)
+    try {
+      if (props.id) {
+        await updateProcurementItemRequest.mutateAsync({ id: props.id, ...dataToSend })
+      } else {
+        await createProcurementItemRequest.mutateAsync(dataToSend)
+      }
+    } catch {
+      return // already reported (see utils/api.ts)
     }
     await trpcUtils.item.invalidate()
     props.finishAction()
@@ -71,31 +78,25 @@ const ProcurementItemForm = (props: Props) => {
 
   return (
     <>
-      <h3 className="text-lg font-bold">Vorbesteller-Item</h3>
-      <div className="py-4">
+      <h2 className="mb-4 pr-10 text-lg font-bold text-white">
+        {props.id ? "Gruppen-Artikel bearbeiten" : "Neuer Gruppen-Artikel"}
+      </h2>
+      <div>
         <form onSubmit={addItemSubmit(onAddItemSubmit)} className="space-y-4">
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Name</span>
-            </label>
+          <Field label="Name" error={errors.name?.message}>
             <input
               type="text"
               {...addItemRegister("name", { required: true })}
-              className="input-primary input w-full max-w-md"
+              className="input w-full"
               placeholder="Name"
             />
-            {errors.name && <p>{errors.name.message}</p>}
-          </div>
-          <div>
-            <label className="label">
-              <span className="label-text text-base">Categorien</span>
-            </label>
-            <CategorySelector control={control} categories={allCategoriesRequest.data}  />
-            {errors.categories && <p>{errors.categories.message}</p>}
-          </div>
+          </Field>
+          <Field label="Kategorien" error={errors.categories?.message}>
+            <CategorySelector control={control} categories={allCategoriesRequest.data} />
+          </Field>
 
-          <button className="btn-primary btn-block btn mt-1" type="submit">
-            {!!props.id ? "Item Speichern": "Item Anlegen"}
+          <button className="btn btn-primary btn-block" type="submit">
+            {!!props.id ? "Speichern" : "Anlegen"}
           </button>
         </form>
       </div>

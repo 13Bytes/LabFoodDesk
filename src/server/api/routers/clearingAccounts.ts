@@ -24,7 +24,7 @@ export const clearingAccountRouter = createTRPCRouter({
   delete: adminProcedure.input(idObj).mutation(async ({ ctx, input }) => {
     const account = await ctx.prisma.clearingAccount.findUniqueOrThrow({ where: { id: input.id }})
     if(account.balance != 0){
-      throw new TRPCError({code:"CONFLICT" , message: "Account has a balance and can't be deleted"})
+      throw new TRPCError({code:"CONFLICT" , message: "Das Konto hat noch einen Saldo und kann nicht gelöscht werden."})
     } 
     else{
       await ctx.prisma.clearingAccount.delete({ where: { id: input.id }})

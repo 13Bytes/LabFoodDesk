@@ -1,44 +1,37 @@
-import { useRef, useState } from "react"
-import { Plus, Archive, Percent, Euro } from "lucide-react"
+import { useState } from "react"
+import { Archive, Percent, Euro } from "lucide-react"
 import Modal from "~/components/Layout/Modal"
 import AdminSectionCard from "~/components/Layout/AdminSectionCard"
+import EditButton from "~/components/General/EditButton"
 import { ConfirmationModal } from "~/components/General/ConfirmationModal"
-import { toggleElementInArray } from "~/helper/generalFunctions"
+import { deleteAll } from "~/helper/deleteAll"
+import { formatEuro, toggleElementInArray } from "~/helper/generalFunctions"
 import { type Tid } from "~/helper/zodTypes"
 import { api } from "~/utils/api"
 import CategoryForm from "../Forms/CategoryForm"
-import ActionResponsePopup, { type AnimationHandle, animate } from "../General/ActionResponsePopup"
 
 const CategoryOverview = () => {
   const allItemsRequest = api.category.getAll.useQuery()
   const deleteRequest = api.category.delete.useMutation()
   const [openAddItemModal, setOpenAddItemModal] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const animationRef = useRef<AnimationHandle>(null)
 
   const trpcUtils = api.useUtils()
   const [detailView, setDetailView] = useState<Tid>()
   const [checked, setChecked] = useState<Tid[]>([])
 
   const deleteSelected = async () => {
-    await Promise.all(
-      checked.map(async (id) => {
-        return deleteRequest.mutateAsync({ id })
-      }),
-    ).catch((e) => {
-      console.error(e)
-      animate(animationRef, "failure")
-    })
-    setChecked([])
+    const failed = await deleteAll(checked, (id) => deleteRequest.mutateAsync({ id }))
+    setChecked(failed)
     await trpcUtils.category.invalidate()
-    animate(animationRef, "success")
   }
 
   // Calculate statistics
   const categoryCount = allItemsRequest.data?.length ?? 0
-  const categoriesWithMarkup = allItemsRequest.data?.filter(
-    (cat) => (cat.markupPercentage ?? 0) > 0 || (cat.markupFixed ?? 0) > 0
-  ).length ?? 0
+  const categoriesWithMarkup =
+    allItemsRequest.data?.filter(
+      (cat) => (cat.markupPercentage ?? 0) > 0 || (cat.markupFixed ?? 0) > 0,
+    ).length ?? 0
 
   const legendRow = (
     <tr>
@@ -47,6 +40,7 @@ const CategoryOverview = () => {
           <input
             type="checkbox"
             className="checkbox checkbox-sm"
+            aria-label="Alle auswählen"
             checked={checked.length > 0 && checked.length === categoryCount}
             onChange={() => {
               if (checked.length === categoryCount) {
@@ -59,19 +53,19 @@ const CategoryOverview = () => {
         </label>
       </th>
       <th>Name</th>
-      <th className="text-center hidden md:table-cell">
+      <th className="hidden text-center lg:table-cell">
         <div className="flex items-center justify-center gap-1">
           <Percent className="h-4 w-4" />
           Aufpreis
         </div>
       </th>
-      <th className="text-center hidden lg:table-cell">
+      <th className="hidden text-center lg:table-cell">
         <div className="flex items-center justify-center gap-1">
           <Euro className="h-4 w-4" />
           Aufpreis
         </div>
       </th>
-      <th className="text-right">Aktionen</th>
+      <th aria-label="Aktionen" />
     </tr>
   )
 
@@ -79,13 +73,8 @@ const CategoryOverview = () => {
     <>
       <AdminSectionCard
         icon={Archive}
-        title="Kategorien"
-        actionButton={{
-          label: "Kategorie",
-          shortLabel: "Neue Kategorie",
-          onClick: () => setOpenAddItemModal(true),
-          icon: Plus,
-        }}
+        title="Alle Kategorien"
+        actionButton={{ label: "Neue Kategorie", onClick: () => setOpenAddItemModal(true) }}
         statistics={[
           {
             icon: Archive,
@@ -102,34 +91,24 @@ const CategoryOverview = () => {
             colorClass: "secondary",
           },
         ]}
-        bulkActions={
-          checked.length > 0
-            ? {
-                selectedCount: checked.length,
-                itemLabel: "Kategorie",
-                itemLabelPlural: "Kategorien",
-                onDelete: () => setShowDeleteConfirm(true),
-              }
-            : undefined
-        }
+        bulkActions={{ selectedCount: checked.length, onDelete: () => setShowDeleteConfirm(true) }}
         isLoading={allItemsRequest.isLoading}
         isEmpty={categoryCount === 0}
         emptyStateText="Keine Kategorien vorhanden"
         emptyStateSubtext="Erstelle deine erste Kategorie mit dem Button oben"
       >
-        <div className="overflow-x-auto rounded-lg border border-base-300">
-          <table className="table table-zebra">
-            <thead className="bg-base-200">
-              {legendRow}
-            </thead>
+        <div className="rounded-field border-base-content/10 overflow-x-auto border">
+          <table className="max-sm:table-sm table">
+            <thead className="bg-base-200">{legendRow}</thead>
             <tbody>
               {allItemsRequest.data?.map((item) => (
-                <tr key={item.id} className="hover:bg-base-200/50 transition-colors">
+                <tr key={item.id}>
                   <th>
                     <label>
                       <input
                         type="checkbox"
                         className="checkbox checkbox-sm"
+                        aria-label={`${item.name} auswählen`}
                         checked={checked.includes(item.id)}
                         onChange={() => setChecked((old) => toggleElementInArray(old, item.id))}
                       />
@@ -138,43 +117,48 @@ const CategoryOverview = () => {
                   <td>
                     <div className="flex items-center space-x-3">
                       <div>
-                        <div className="font-bold">{item.name}</div>
+                        <div className="font-semibold text-white">{item.name}</div>
+                        {((item.markupPercentage ?? 0) > 0 || (item.markupFixed ?? 0) > 0) && (
+                          <div className="text-sm lg:hidden">
+                            Aufpreis{" "}
+                            {[
+                              (item.markupPercentage ?? 0) > 0 && `${item.markupPercentage} %`,
+                              (item.markupFixed ?? 0) > 0 && formatEuro(item.markupFixed ?? 0),
+                            ]
+                              .filter(Boolean)
+                              .join(" + ")}
+                          </div>
+                        )}
                         {item.markupDescription && (
-                          <div className="text-xs text-base-content/60">
+                          <div className="text-base-content/80 text-xs">
                             {item.markupDescription}
                           </div>
                         )}
                       </div>
                     </div>
                   </td>
-                  <td className="text-center hidden md:table-cell">
+                  <td className="hidden text-center lg:table-cell">
                     {item.markupPercentage && item.markupPercentage > 0 ? (
-                      <span className="badge badge-primary badge-lg">
-                        {item.markupPercentage}%
-                      </span>
+                      <span className="font-semibold">{item.markupPercentage}%</span>
                     ) : (
-                      <span className="text-base-content/40">-</span>
+                      <span className="text-base-content/80">-</span>
                     )}
                   </td>
-                  <td className="text-center hidden lg:table-cell">
+                  <td className="hidden text-center lg:table-cell">
                     {item.markupFixed && item.markupFixed > 0 ? (
-                      <span className="badge badge-secondary badge-lg">
-                        {item.markupFixed.toFixed(2)}€
-                      </span>
+                      <span className="font-semibold">{formatEuro(item.markupFixed)}</span>
                     ) : (
-                      <span className="text-base-content/40">-</span>
+                      <span className="text-base-content/80">-</span>
                     )}
                   </td>
                   <td className="text-right">
-                    <button
-                      className="btn btn-ghost btn-sm hover:btn-primary"
+                    <EditButton
+                      name={item.name}
                       onClick={() => {
                         setDetailView(item.id)
                         setOpenAddItemModal(true)
                       }}
-                    >
-                      Details
-                    </button>
+                    />
                   </td>
                 </tr>
               ))}
@@ -201,21 +185,19 @@ const CategoryOverview = () => {
       <ConfirmationModal
         open={showDeleteConfirm}
         close={() => setShowDeleteConfirm(false)}
-        proceed={() => {
-          deleteSelected()
-          setShowDeleteConfirm(false)
-        }}
+        proceed={deleteSelected}
+        title="Wirklich löschen?"
+        proceedText="Löschen"
+        proceedButtonClass="btn-error"
       >
-        <p className="py-4">
-          Möchtest du wirklich {checked.length}{" "}
-          {checked.length === 1 ? "Kategorie" : "Kategorien"} löschen?
+        <p>
+          Möchtest du wirklich {checked.length} {checked.length === 1 ? "Kategorie" : "Kategorien"}{" "}
+          löschen?
         </p>
-        <p className="text-sm text-warning">
+        <p className="text-warning mt-2 text-sm">
           Diese Aktion kann nicht rückgängig gemacht werden.
         </p>
       </ConfirmationModal>
-
-      <ActionResponsePopup ref={animationRef} />
     </>
   )
 }
