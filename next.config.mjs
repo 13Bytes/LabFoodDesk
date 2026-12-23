@@ -8,6 +8,10 @@
 const config = {
   reactStrictMode: true,
   output: 'standalone',
+  // lets phones in the network use the dev server, set NEXTAUTH_URL to its address
+  allowedDevOrigins: URL.canParse(process.env.NEXTAUTH_URL ?? "")
+    ? [new URL(process.env.NEXTAUTH_URL ?? "").hostname]
+    : [],
   // new value on every build - sessions of older builds are rejected (src/server/sessionBuild.ts)
   env: {
     SESSION_BUILD_ID: String(Date.now()),
