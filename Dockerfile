@@ -19,6 +19,22 @@ RUN \
     else echo "Lockfile not found." && exit 1; \
     fi
 
+##### PRISMA CLI
+# The Next.js standalone output only contains what the server imports. The entrypoint also needs the
+# Prisma CLI (and dotenv for prisma.config.ts), so install just those two, in the versions of the lockfile.
+FROM node:24-alpine AS prisma-cli
+RUN apk add --no-cache libc6-compat openssl
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN node -e ' \
+    const fs = require("fs"); \
+    const pkg = JSON.parse(fs.readFileSync("package.json")); \
+    pkg.dependencies = { dotenv: pkg.dependencies.dotenv, prisma: pkg.devDependencies.prisma }; \
+    delete pkg.devDependencies; \
+    delete pkg.scripts; \
+    fs.writeFileSync("package.json", JSON.stringify(pkg)); \
+    ' && npm install --no-audit --no-fund
+
 ##### BUILDER
 FROM node:24-alpine AS builder
 ARG DATABASE_URL
@@ -56,6 +72,7 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 
+COPY --from=prisma-cli /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
