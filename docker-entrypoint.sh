@@ -7,11 +7,12 @@ trigger_cron_api() {
     done
 }
 
-npx prisma migrate deploy
+# --no: only use the prisma version of the image, never download another one
+npx --no prisma migrate deploy
 
 if [ "$ENABLE_PRISMA_STUDIO" == "true" ]; then
     echo "starting prisma studio"
-    npx prisma studio &  # start prisma studio on :5555
+    npx --no prisma studio &  # start prisma studio on :5555
 fi
 
 trigger_cron_api &
